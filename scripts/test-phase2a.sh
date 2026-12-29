@@ -4,7 +4,7 @@
 set -euo pipefail
 R="$(cd "$(dirname "$0")/.." && pwd)"
 MODE="${1:-http}"
-[[ "$MODE" == http || "$MODE" == ui || "$MODE" == native || "$MODE" == directory || "$MODE" == theme || "$MODE" == ui-directory || "$MODE" == ui-theme || "$MODE" == ui-mixed-initial || "$MODE" == generic || "$MODE" == ui-generic || "$MODE" == media || "$MODE" == ui-media || "$MODE" == image-controls || "$MODE" == ui-image-controls || "$MODE" == ux-image-controls || "$MODE" == media-limits || "$MODE" == media-limits-invalid || "$MODE" == media-limit-transition || "$MODE" == ui-media-limits || "$MODE" == fresh-context || "$MODE" == ui-fresh-context ]] || { echo 'Usage: scripts/test-phase2a.sh native|http|ui|directory|theme|ui-directory|ui-theme|ui-mixed-initial|generic|ui-generic|media|ui-media|image-controls|ui-image-controls|ux-image-controls|media-limits|media-limits-invalid|media-limit-transition|ui-media-limits|fresh-context|ui-fresh-context'; exit 2; }
+[[ "$MODE" == http || "$MODE" == ui || "$MODE" == native || "$MODE" == directory || "$MODE" == theme || "$MODE" == ui-directory || "$MODE" == ui-theme || "$MODE" == ui-mixed-initial || "$MODE" == generic || "$MODE" == ui-generic || "$MODE" == media || "$MODE" == ui-media || "$MODE" == image-controls || "$MODE" == ui-image-controls || "$MODE" == ux-image-controls || "$MODE" == media-limits || "$MODE" == media-limits-invalid || "$MODE" == media-limit-transition || "$MODE" == ui-media-limits || "$MODE" == fresh-context || "$MODE" == ui-fresh-context || "$MODE" == starter-init || "$MODE" == starter-init-existing ]] || { echo 'Usage: scripts/test-phase2a.sh native|http|ui|directory|theme|ui-directory|ui-theme|ui-mixed-initial|generic|ui-generic|media|ui-media|image-controls|ui-image-controls|ux-image-controls|media-limits|media-limits-invalid|media-limit-transition|ui-media-limits|fresh-context|ui-fresh-context|starter-init|starter-init-existing'; exit 2; }
 for cmd in php initdb postgres pg_isready createdb openssl curl python3 node; do command -v "$cmd" >/dev/null || { echo "Missing $cmd"; exit 2; }; done
 [[ -f "$R/vendor/autoload.php" ]] || { echo 'Run composer install from lock first.'; exit 2; }
 if [[ "$MODE" != native ]]; then [[ -f "$R/public/build/manifest.json" ]] || { echo 'Run npm ci and npm run build first.'; exit 2; }; fi
@@ -46,10 +46,26 @@ export KERN_MEDIA_MAX_UPLOAD_BYTES=8388608 KERN_MEDIA_MAX_DIMENSION=4096 KERN_ME
 export APP_ENV=local APP_DEBUG=false APP_URL="http://127.0.0.1:$ADMINPORT" APP_KEY="base64:$(openssl rand -base64 32)" DB_CONNECTION=pgsql DB_HOST=127.0.0.1 DB_PORT="$PGPORT" DB_DATABASE=kern_test DB_USERNAME=kern_owner DB_PASSWORD="$PGPASSWORD" SESSION_DRIVER=database CACHE_STORE=array LOG_CHANNEL=stderr KERN_EDITOR_PASSWORD="$(openssl rand -hex 16)" KERN_PUBLISHER_PASSWORD="$(openssl rand -hex 16)" KERN_VIEWER_PASSWORD="$(openssl rand -hex 16)" KERN_LAYOUT_ADMIN_PASSWORD="$(openssl rand -hex 16)" KERN_RELEASE_ROOT="$RUN/releases"
 cd "$R"
 php artisan migrate --force --no-interaction
-if [[ "$MODE" == generic || "$MODE" == ui-generic || "$MODE" == media || "$MODE" == ui-media || "$MODE" == image-controls || "$MODE" == ui-image-controls || "$MODE" == ux-image-controls || "$MODE" == media-limits || "$MODE" == media-limits-invalid || "$MODE" == media-limit-transition || "$MODE" == ui-media-limits || "$MODE" == fresh-context || "$MODE" == ui-fresh-context ]]; then
+if [[ "$MODE" == generic || "$MODE" == ui-generic || "$MODE" == media || "$MODE" == ui-media || "$MODE" == image-controls || "$MODE" == ui-image-controls || "$MODE" == ux-image-controls || "$MODE" == media-limits || "$MODE" == media-limits-invalid || "$MODE" == media-limit-transition || "$MODE" == ui-media-limits || "$MODE" == fresh-context || "$MODE" == ui-fresh-context || "$MODE" == starter-init || "$MODE" == starter-init-existing ]]; then
     export KERN_DEMO_FIXTURES=false GUARD_DISPOSABLE=1 KERN_SITE_TITLE="Guard Generic Site" KERN_SITE_ORIGIN="https://guard-generic.example.test"
-    php artisan db:seed --force --no-interaction
-    php tests/fixtures/bootstrap-synthetic-actors.php
+    if [[ "$MODE" == starter-init || "$MODE" == starter-init-existing ]]; then
+        # First verify real publisher without an approved theme fails closed.
+        php tests/fixtures/bootstrap-synthetic-actors.php
+        if php artisan kern:site:init --admin-email=publisher@kern.test > "$RUN/no-theme-init.log" 2>&1; then
+            echo 'FAIL starter init accepted without approved theme'; exit 1
+        fi
+        php tests/guard-starter-init/inspect.php > "$RUN/no-theme-state.json"
+        python3 - "$RUN/no-theme-state.json" <<'PYTEST'
+import json,sys
+s=json.load(open(sys.argv[1]))
+assert s=={'users':4,'items':[],'routes':[],'revisions':0,'requests':0}
+print('PASS actual authorized publisher without approved theme is refused with no DB mutation.')
+PYTEST
+        php artisan db:seed --force --no-interaction
+    else
+        php artisan db:seed --force --no-interaction
+        php tests/fixtures/bootstrap-synthetic-actors.php
+    fi
     if [[ "$MODE" == generic || "$MODE" == ui-generic ]]; then
     python3 tests/guard-generic/generate-themes.py themes/starter "$RUN/generic-themes"
     export KERN_TEST_THEME_GENERIC_ADD_ROOT="$RUN/generic-themes/generic-add" \
@@ -115,6 +131,8 @@ case "$MODE" in
     ui-media-limits) node tests/guard-image-controls/ui-media-limits.cjs | tee "$RUN/guard.log" ;;
     fresh-context) python3 tests/guard-fresh-context/http-fresh-context.py | tee "$RUN/guard.log" ;;
     ui-fresh-context) node tests/frame/fresh-context-repro.cjs | tee "$RUN/guard.log" ;;
+    starter-init) python3 tests/guard-starter-init/http-starter-init.py | tee "$RUN/guard.log" ;;
+    starter-init-existing) python3 tests/guard-starter-init/http-starter-init.py existing | tee "$RUN/guard.log" ;;
     media-limit-transition)
         export GUARD_MEDIA_LIMIT_STATE="$RUN/limit-state.json"
         python3 tests/guard-image-controls/http-media-limit-transition.py prepare | tee "$RUN/guard-prepare.log"
