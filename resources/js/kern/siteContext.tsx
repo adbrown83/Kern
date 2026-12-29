@@ -13,6 +13,7 @@ export type SiteEditorContext = {
   after_html: string;
   footer_html: string;
   stylesheet: ThemeEditorStylesheet;
+  block_styles?:{gallery:{version:1;path:string;sha256:string;bytes:string}};
 };
 type Section = 'header_html' | 'before_html' | 'after_html' | 'footer_html';
 const sections:Section[]=['header_html','before_html','after_html','footer_html'];
@@ -93,4 +94,14 @@ export function protectedContext(value:SiteEditorContext|undefined):{sections:Re
     if(value.version!==1||typeof value.theme_id!=='string'||typeof value.theme_version!=='string'||!value.theme_id||!value.theme_version)throw new Error('Invalid context version.');
     return {sections:Object.fromEntries(sections.map(section=>[section,reconstruct(value[section],section)])) as Record<Section,React.ReactNode[]>,issue:null};
   }catch{return {sections:null,issue:'Saved layout context could not be displayed safely. The editable body is preserved; use the authorized saved-revision preview to inspect the complete page.'};}
+}
+
+/** Separate trusted block stylesheet, frozen independently of theme CSS.
+ * Compare exact bundled version bytes and content-addressed digest. */
+export async function verifiedGalleryStylesheet(value:unknown,bundled:string):Promise<boolean>{
+  if(typeof value!=='object'||!value)return false;
+  const record=value as Record<string,unknown>;
+  if(Object.keys(record).length!==4||record.version!==1||record.bytes!==bundled||typeof record.sha256!=='string'||!/^[0-9a-f]{64}$/.test(record.sha256)||record.path!=='/assets/kern-gallery-'+record.sha256+'.css')return false;
+  const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(bundled)))).map(n=>n.toString(16).padStart(2,'0')).join('');
+  return digest===record.sha256;
 }

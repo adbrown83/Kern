@@ -115,12 +115,22 @@ function AssetDetails({item,canRetire,onRetire,headingRef,onBack}:{item:MediaIte
     {canRetire&&!item.retired&&<button type="button" className="studio-button studio-danger" onClick={onRetire}>Retire image…</button>}
   </aside>;
 }
-type BrowserProps={picker?:boolean;value?:number|null;onSelect?:(item:MediaItem)=>void;onCancel?:()=>void;onBusyChange?:(busy:boolean)=>void};
-function MediaBrowser({picker=false,value,onSelect,onCancel,onBusyChange}:BrowserProps){
+type BrowserProps={picker?:boolean;value?:number|null;multiple?:boolean;values?:readonly number[];maxSelection?:number;onSelect?:(item:MediaItem)=>void;onSelectMany?:(items:MediaItem[])=>void;onCancel?:()=>void;onBusyChange?:(busy:boolean)=>void};
+const EMPTY_IDS:readonly number[]=[];
+function MediaBrowser({picker=false,value,multiple=false,values=EMPTY_IDS,maxSelection=12,onSelect,onSelectMany,onCancel,onBusyChange}:BrowserProps){
   const directory=useMediaDirectory(picker);
   const {query,setQuery,result,loading,error,load}=directory;
   const [search,setSearch]=useState(query.q),[view,setView]=useState<'grid'|'list'>('grid');
   const [selected,setSelected]=useState<MediaItem|null>(null),[uploadOpen,setUploadOpen]=useState(false);
+  // Add Images is an append operation: preserve all prior stock Gallery
+  // children, including retired assets, and allow reorder only of new picks.
+  const existing=useRef([...values]).current;
+  const [ordered,setOrdered]=useState<MediaItem[]>([]);
+  const existingValid=existing.every(id=>Number.isSafeInteger(id)&&id>0)&&Number.isInteger(maxSelection)&&maxSelection>0&&maxSelection<=12&&existing.length<=maxSelection;
+  const maxNew=Math.max(0,maxSelection-existing.length);
+  const isPicked=(item:MediaItem)=>multiple?ordered.some(i=>i.id===item.id)||existing.includes(item.id):selected?.id===item.id;
+  const addDisabled=(item:MediaItem)=>multiple&&(!existingValid||existing.includes(item.id)||!isPicked(item)&&ordered.length>=maxNew);
+  const orderHeading=useRef<HTMLHeadingElement>(null);
   const [uploadBusy,setUploadBusy]=useState(false),[selectBusy,setSelectBusy]=useState(false),[retireBusy,setRetireBusy]=useState(false),[retireOpen,setRetireOpen]=useState(false);
   const [notice,setNotice]=useState(''),[problem,setProblem]=useState('');
   const selectionTouched=useRef(false),selectionRequest=useRef<AbortController|null>(null),retirementRequest=useRef<AbortController|null>(null);
@@ -132,15 +142,21 @@ function MediaBrowser({picker=false,value,onSelect,onCancel,onBusyChange}:Browse
   // Existing selection is an optional convenience for replacement, not new
   // authorization. A retired prior use remains valid but cannot be selected anew.
   useEffect(()=>{
-    if(!picker||!value)return;
+    if(!picker||multiple||!value)return;
     const ctrl=new AbortController();
     readMediaItem(value,ctrl.signal).then(item=>{if(!ctrl.signal.aborted&&!item.retired&&!selectionTouched.current)setSelected(item);}).catch(()=>{});
     return()=>ctrl.abort();
-  },[picker,value]);
+  },[picker,multiple,value]);
   function patch(change:Partial<MediaQuery>){setNotice('');setQuery(old=>({...old,...change,page:change.page??1,status:picker?'active':change.status??old.status}));}
   function choose(item:MediaItem){
     if(busy||picker&&item.retired)return;
-    selectionTouched.current=true;setProblem('');setSelected(item);
+    selectionTouched.current=true;setProblem('');
+    if(multiple){
+      if(addDisabled(item))return;
+      setOrdered(previous=>previous.some(i=>i.id===item.id)?previous.filter(i=>i.id!==item.id):[...previous,item]);
+      return;
+    }
+    setSelected(item);
     if(!picker&&window.matchMedia('(max-width:768px)').matches){
       priorCard.current=captureMediaFocus();
       requestAnimationFrame(()=>{detailHeading.current?.focus({preventScroll:true});detailHeading.current?.scrollIntoView({block:'start'});});
@@ -149,7 +165,37 @@ function MediaBrowser({picker=false,value,onSelect,onCancel,onBusyChange}:Browse
   function backToImages(){const target=priorCard.current?.isConnected?priorCard.current:searchRef.current;
     target?.focus({preventScroll:true});target?.scrollIntoView({block:'nearest'});
   }
+  function movePick(item:MediaItem,offset:number){
+    setOrdered(current=>{const copy=[...current],index=copy.findIndex(i=>i.id===item.id),next=index+offset;
+      if(index<0||next<0||next>=copy.length)return current;
+      [copy[index],copy[next]]=[copy[next],copy[index]];return copy;});
+    requestAnimationFrame(()=>orderHeading.current?.focus({preventScroll:true}));
+  }
+  function removePick(item:MediaItem){
+    setOrdered(current=>current.filter(i=>i.id!==item.id));
+    requestAnimationFrame(()=>orderHeading.current?.focus({preventScroll:true}));
+  }
+  async function confirmMany(){
+    if(!onSelectMany||!existingValid||!ordered.length||ordered.length>maxNew||busy)return;
+    const ctrl=new AbortController();selectionRequest.current=ctrl;setSelectBusy(true);setProblem('');
+    try{
+      const items:MediaItem[]=[];
+      for(const pick of ordered){
+        const item=await readMediaItem(pick.id,ctrl.signal);
+        if(item.retired||item.src!==pick.src){
+          setOrdered(current=>current.filter(i=>i.id!==pick.id));
+          throw new MediaApiError(409,'An image is no longer available for new use and was removed from the selection. Review your remaining images.');
+        }
+        items.push(item);
+      }
+      // Only verified NEW items reach the caller. It appends to the exact
+      // existing native child list rather than reconstituting old children.
+      if(!ctrl.signal.aborted)onSelectMany(items);
+    }catch(e){if(!ctrl.signal.aborted)setProblem(e instanceof Error?e.message:'Could not verify the images. Try again.');}
+    finally{if(selectionRequest.current===ctrl){selectionRequest.current=null;setSelectBusy(false);}}
+  }
   async function confirmSelection(){
+    if(multiple){await confirmMany();return;}
     if(!onSelect||!selected||selected.retired||busy)return;
     const ctrl=new AbortController();selectionRequest.current=ctrl;setSelectBusy(true);setProblem('');
     try{const exact=identity(selected),item=await readMediaItem(exact.id,ctrl.signal);
@@ -161,8 +207,12 @@ function MediaBrowser({picker=false,value,onSelect,onCancel,onBusyChange}:Browse
   }
   function uploaded(upload:MediaUploadResult){
     selectionTouched.current=true;setUploadOpen(false);setProblem('');setSearch('');setQuery({...defaultMediaQuery});
-    if(upload.item.retired){setSelected(picker?null:upload.item);setNotice('An identical retired asset already exists. Its bytes and metadata remain unchanged; choose another image for a new use.');}
-    else{setSelected(upload.item);setNotice(upload.outcome==='created'?'Image added to the library.':'An identical image already exists. Its original title and default alt text were retained.');}
+    if(upload.item.retired){if(!multiple)setSelected(picker?null:upload.item);setNotice('An identical retired asset already exists. Its bytes and metadata remain unchanged; choose another image for a new use.');}
+    else{
+      if(multiple){setOrdered(current=>existingValid&&!existing.includes(upload.item.id)&&!current.some(i=>i.id===upload.item.id)&&current.length<maxNew?[...current,upload.item]:current);}
+      else setSelected(upload.item);
+      setNotice(upload.outcome==='created'?'Image added to the library.':'An identical image already exists. Its original title and default alt text were retained.');
+    }
     requestAnimationFrame(()=>searchRef.current?.focus());
   }
   async function confirmRetire(){
@@ -195,6 +245,19 @@ function MediaBrowser({picker=false,value,onSelect,onCancel,onBusyChange}:Browse
     {uploadOpen&&canUpload&&result&&<ImageUpload limits={result.limits} onUploaded={uploaded} onBusy={setUploadBusy} onRefresh={()=>load()} onCancel={()=>{setUploadOpen(false);requestAnimationFrame(()=>uploadToggle.current?.focus());}}/>}
     {notice&&<p role="status" className="media-notice">{notice}</p>}
     {problem&&<p role="alert" className="studio-error-text">{problem}</p>}
+    {multiple&&<section className="media-ordered-selection" aria-label="Selected images">
+      <h2 ref={orderHeading} tabIndex={-1}>Selected images</h2>
+      {!existingValid?<p role="alert">The existing gallery cannot safely use this picker. Edit its images individually.</p>:
+        <p className="studio-status-text" aria-live="polite">{ordered.length} new {ordered.length===1?'image':'images'} selected{existing.length?' · '+existing.length+' existing images stay in their current order':''}. {maxNew-ordered.length} more available.</p>}
+      {ordered.length>0&&<ol>{ordered.map((item,index)=><li key={item.id}>
+        <span className="media-order-name">{item.title}</span>
+        <div className="media-order-actions">
+          <button type="button" className="studio-button" aria-label={'Move '+item.title+' earlier'} disabled={busy||index===0} onClick={()=>movePick(item,-1)}>Earlier</button>
+          <button type="button" className="studio-button" aria-label={'Move '+item.title+' later'} disabled={busy||index===ordered.length-1} onClick={()=>movePick(item,1)}>Later</button>
+          <button type="button" className="studio-button" aria-label={'Remove '+item.title} disabled={busy} onClick={()=>removePick(item)}>Remove</button>
+        </div>
+      </li>)}</ol>}
+    </section>}
     <div className={'media-workspace'+(selected?' with-details':'')}>
       <div className="media-results">
         <div className="media-range" role="status">{loading?'Loading images…':error?'Images unavailable.':range+' · Newest first'}</div>
@@ -202,23 +265,24 @@ function MediaBrowser({picker=false,value,onSelect,onCancel,onBusyChange}:Browse
           error?<div role="alert" className="studio-error-state"><h2>Media unavailable</h2><p>{error}</p><button type="button" className="studio-button" onClick={()=>void load()}>Retry</button></div>:
           !rows.length?<div className="studio-empty-state"><h2>{query.q?'No matching images':query.status==='retired'?'No retired images':'No images yet'}</h2><p>{query.q?'Try a different search.':canUpload?'Upload a supported image to get started.':'There are no selectable images to show.'}</p>
             {query.q&&<button type="button" className="studio-button" onClick={()=>{setSearch('');patch({q:''});}}>Clear search</button>}</div>:
-          view==='grid'?<ul className="media-grid">{rows.map(item=><li key={item.id}><AssetButton item={item} selected={selected?.id===item.id} onChoose={()=>choose(item)} picker={picker} disabled={busy}/></li>)}</ul>:
+          view==='grid'?<ul className="media-grid">{rows.map(item=><li key={item.id}><AssetButton item={item} selected={isPicked(item)} onChoose={()=>choose(item)} picker={picker} disabled={busy||addDisabled(item)}/></li>)}</ul>:
             <div className="studio-table-region media-list-region" role="region" aria-label="Image list" tabIndex={0}><table className="studio-table media-list-table"><thead><tr><th scope="col">Image</th><th scope="col">Dimensions</th><th scope="col">Format</th><th scope="col">Status</th><th scope="col">Added</th></tr></thead>
-              <tbody>{rows.map(item=><tr key={item.id} data-selected={selected?.id===item.id}><th scope="row"><AssetButton item={item} selected={selected?.id===item.id} onChoose={()=>choose(item)} picker={picker} disabled={busy} compact/></th><td>{item.width} × {item.height}</td><td>{format(item.mime)}</td><td>{item.retired?'Retired':'Ready'}</td><td>{date(item.created_at)}</td></tr>)}</tbody></table></div>}
+              <tbody>{rows.map(item=><tr key={item.id} data-selected={isPicked(item)}><th scope="row"><AssetButton item={item} selected={isPicked(item)} onChoose={()=>choose(item)} picker={picker} disabled={busy||addDisabled(item)} compact/></th><td>{item.width} × {item.height}</td><td>{format(item.mime)}</td><td>{item.retired?'Retired':'Ready'}</td><td>{date(item.created_at)}</td></tr>)}</tbody></table></div>}
         {!loading&&!error&&pagination&&pagination.total>0&&<div className="media-pagination"><label>Images per page <select className="studio-select" aria-label="Images per page" value={query.per_page} disabled={busy} onChange={e=>patch({per_page:Number(e.currentTarget.value)})}>{[10,25,50,100].map(n=><option key={n}>{n}</option>)}</select></label>
           <button type="button" className="studio-button" disabled={busy||pagination.page<=1} onClick={()=>patch({page:pagination.page-1})}>Previous</button><span>Page {pagination.page} of {pagination.last_page}</span><button type="button" className="studio-button" disabled={busy||pagination.page>=pagination.last_page} onClick={()=>patch({page:pagination.page+1})}>Next</button></div>}
       </div>
       {selected&&<AssetDetails item={selected} canRetire={canRetire} headingRef={detailHeading} onBack={!picker?backToImages:undefined} onRetire={()=>{if(!busy)setRetireOpen(true);}}/>}
     </div>
-    {picker&&<footer className="media-picker-footer"><p aria-live="polite">{selected?'Selected: '+selected.title:'Choose one ready image.'}</p>
-      <div><button type="button" className="studio-button" disabled={busy} onClick={onCancel}>Cancel</button><button type="button" className="kern-admin-primary media-primary" disabled={!selected||selected.retired||busy} onClick={()=>void confirmSelection()}>{selectBusy?'Verifying image…':'Select image'}</button></div></footer>}
+    {picker&&<footer className="media-picker-footer"><p aria-live="polite">{multiple?(ordered.length+' new '+(ordered.length===1?'image':'images')+' selected'):selected?'Selected: '+selected.title:'Choose one ready image.'}</p>
+      <div><button type="button" className="studio-button" disabled={busy} onClick={onCancel}>Cancel</button><button type="button" className="kern-admin-primary media-primary" disabled={busy||(multiple?!existingValid||!ordered.length||ordered.length>maxNew:!selected||selected.retired)} onClick={()=>void confirmSelection()}>{selectBusy?(multiple?'Verifying images…':'Verifying image…'):multiple?((existing.length?'Add ':'Select ')+ordered.length+(ordered.length===1?' image':' images')):'Select image'}</button></div></footer>}
     {retireOpen&&selected&&<ReviewDialog title="Retire image" onClose={()=>{if(!retireBusy)setRetireOpen(false);}} actions={<><button type="button" className="studio-button" disabled={retireBusy} onClick={()=>setRetireOpen(false)}>Cancel</button><button type="button" className="studio-button studio-danger" disabled={retireBusy} onClick={()=>void confirmRetire()}>Retire image</button></>}>
       <p>Retire <strong>{selected.title}</strong> from new image selections? Existing drafts and retained public releases continue to reference their immutable image bytes. This does not delete the image.</p>{retireBusy&&<p role="status">Retiring image…</p>}
     </ReviewDialog>}
   </section>;
 }
-export type MediaPickerProps={value?:number|null;onSelect:(item:MediaItem)=>void;onClose:()=>void;restoreFocusTo?:HTMLElement|null;onRestoreFocus?:()=>void};
-export function MediaPickerDialog({value,onSelect,onClose,restoreFocusTo,onRestoreFocus}:MediaPickerProps){
+type MediaPickerShared={onClose:()=>void;restoreFocusTo?:HTMLElement|null;onRestoreFocus?:()=>void};
+export type MediaPickerProps=MediaPickerShared&({multiple?:false;value?:number|null;onSelect:(item:MediaItem)=>void;values?:never;maxSelection?:never;onSelectMany?:never}|{multiple:true;values?:readonly number[];maxSelection?:number;onSelectMany:(items:MediaItem[])=>void;value?:never;onSelect?:never});
+export function MediaPickerDialog({value,onSelect,onClose,restoreFocusTo,onRestoreFocus,multiple=false,values,maxSelection,onSelectMany}:MediaPickerProps){
   const dialog=useRef<HTMLDialogElement>(null),prior=useRef(restoreFocusTo??captureMediaFocus());
   const titleId=useId();
   const [busy,setBusy]=useState(false),[closeNotice,setCloseNotice]=useState('');
@@ -241,9 +305,9 @@ export function MediaPickerDialog({value,onSelect,onClose,restoreFocusTo,onResto
   function close(){if(busy){setCloseNotice('Wait for the current operation or cancel the upload before closing.');return;}onClose();}
   return createPortal(<dialog ref={dialog} className="studio-dialog kern-media-dialog" aria-labelledby={titleId}
       onCancel={e=>{e.preventDefault();close();}}>
-    <header><div><h2 id={titleId}>Choose an image</h2><p className="studio-status-text">Select a ready image from this site's media library.</p></div><button type="button" className="studio-icon-button" aria-label="Dismiss image picker" onClick={close} disabled={busy}><StudioIcon name="close"/></button></header>
+    <header><div><h2 id={titleId}>{multiple?'Choose images':'Choose an image'}</h2><p className="studio-status-text">{multiple?'Select ready site images in the order you want to add them.':'Select a ready image from this site’s media library.'}</p></div><button type="button" className="studio-icon-button" aria-label="Dismiss image picker" onClick={close} disabled={busy}><StudioIcon name="close"/></button></header>
     {closeNotice&&busy&&<p className="studio-status-text" role="status">{closeNotice}</p>}
-    <div className="media-picker-body"><MediaBrowser picker value={value} onSelect={item=>{onSelect(item);onClose();}} onCancel={close} onBusyChange={setBusy}/></div>
+    <div className="media-picker-body"><MediaBrowser picker value={value} multiple={multiple} values={values} maxSelection={maxSelection} onSelect={item=>{onSelect?.(item);onClose();}} onSelectMany={items=>{onSelectMany?.(items);onClose();}} onCancel={close} onBusyChange={setBusy}/></div>
   </dialog>,document.body);
 }
 export function MediaLibrary({types,canViewLayouts}:{types:ContentTypeDescriptor[];canViewLayouts?:boolean}){

@@ -117,7 +117,7 @@ final class ThemeRenderer
         return $entry;
     }
 
-    public function editorContext(array $theme,array $item,array $media,SitePageContext $site): array
+    public function editorContext(array $theme,array $item,array $media,SitePageContext $site,array $blockStyles=[]): array
     {
         $theme=$this->validateTheme($theme,$media);
         $item['fields']=ThemePackage::validateFields($theme,$item['type'],$item['fields']??[]);
@@ -171,15 +171,16 @@ final class ThemeRenderer
             if ($found) $after.=$html; else $before.=$html;
         }
         $css=ThemePackage::stylesheet($theme);
+        $pageStyles=BlockRenderer::hasGalleryMarker($item['body'])?BlockStyles::validate($blockStyles,[$item['body']]):[];
         return ['version'=>1,'theme_id'=>$theme['manifest']['id'],'theme_version'=>$theme['manifest']['version'],
             'header_html'=>$header,'before_html'=>$before,'after_html'=>$after,'footer_html'=>$footer,
-            'stylesheet'=>['path'=>BlockRenderer::stylesheetPath($css),'sha256'=>hash('sha256',$css),'bytes'=>$css]];
+            'stylesheet'=>['path'=>BlockRenderer::stylesheetPath($css),'sha256'=>hash('sha256',$css),'bytes'=>$css]]+($pageStyles===[]?[]:['block_styles'=>$pageStyles]);
     }
 
-    public function renderPage(array $theme,array $item,array $media,SitePageContext $site): string
+    public function renderPage(array $theme,array $item,array $media,SitePageContext $site,array $blockStyles=[]): string
     {
-        $context=$this->editorContext($theme,$item,$media,$site);
-        return $this->blocks->renderDocument($item['seo']['title'],$item['body'],$media,$context['stylesheet']['bytes'],$site,$context)['html'];
+        $context=$this->editorContext($theme,$item,$media,$site,$blockStyles);
+        return $this->blocks->renderDocument($item['seo']['title'],$item['body'],$media,$context['stylesheet']['bytes'],$site,$context,$context['block_styles']??[])['html'];
     }
 
     public function metadata(array $theme,array $items): array

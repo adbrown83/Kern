@@ -30,11 +30,12 @@ final class SiteReleasePlanner
 
     private function validateSnapshot(array $snapshot,bool $completeSite): array
     {
-        $this->onlyKeys($snapshot, ['schema_version', 'origin', 'site_title', 'items', 'navigation', 'redirects','theme','media'], 'invalid_snapshot');
+        $this->onlyKeys($snapshot, ['schema_version', 'origin', 'site_title', 'items', 'navigation', 'redirects','theme','media','block_styles'], 'invalid_snapshot');
         if (!in_array($snapshot['schema_version'] ?? null,[1,2,3],true)
             || (($snapshot['schema_version']>=2)!==isset($snapshot['theme']))
             || (($snapshot['schema_version']===3)!==isset($snapshot['media']))
             || (isset($snapshot['media'])&&!is_array($snapshot['media']))
+            || (array_key_exists('block_styles',$snapshot)&&($snapshot['schema_version']!==3||!is_array($snapshot['block_styles'])))
             || (isset($snapshot['theme'])&&!is_array($snapshot['theme'])) || !is_string($snapshot['origin'] ?? null)
             || !is_string($snapshot['site_title'] ?? null)
             || !is_array($snapshot['items'] ?? null) || !array_is_list($snapshot['items'])
@@ -51,7 +52,7 @@ final class SiteReleasePlanner
         $items = [];
         $seenIds = [];
         $seenRevisions = [];
-        $references=[];
+        $references=[];$bodies=[];$hasGallery=false;
         $totalBytes = 0;
         foreach ($snapshot['items'] as $item) {
             if (!is_array($item)) {
@@ -115,6 +116,8 @@ final class SiteReleasePlanner
                 $this->invalid('invalid_fallback', 'The reserved fallback cannot specify a canonical or be indexed.');
             }
             if ($snapshot['schema_version']===3) $references=array_merge($references,$this->renderer->mediaReferences($item['body']));
+            $bodies[]=$item['body'];
+            if (BlockRenderer::hasGalleryMarker($item['body'])) $hasGallery=true;
             $item['seo'] = [
                 'title' => $seo['title'] ?? $item['title'],
                 'description' => $seo['description'] ?? null,
@@ -172,7 +175,10 @@ final class SiteReleasePlanner
             $redirects[$source] = ['status' => 301, 'location' => $destination];
         }
         ksort($redirects, SORT_STRING);
-        return ['items' => $items, 'redirects' => $redirects, 'navigation' => $navigation, 'origin' => $origin, 'site_title' => $siteTitle, 'theme' => $snapshot['theme']??null,'media'=>$snapshot['schema_version']===3?MediaAssetPolicy::assertSelected($snapshot['media'],$references):null];
+        if ($hasGallery&&$snapshot['schema_version']!==3) $this->invalid('invalid_block_styles','Gallery requires a frozen v3 snapshot.');
+        if (!$hasGallery&&array_key_exists('block_styles',$snapshot)) $this->invalid('invalid_block_styles','A snapshot without Gallery must omit block styles.');
+        $styles=$hasGallery?BlockStyles::validate($snapshot['block_styles']??[],$bodies):[];
+        return ['items' => $items, 'redirects' => $redirects, 'navigation' => $navigation, 'origin' => $origin, 'site_title' => $siteTitle, 'theme' => $snapshot['theme']??null,'media'=>$snapshot['schema_version']===3?MediaAssetPolicy::assertSelected($snapshot['media'],$references):null,'block_styles'=>$styles];
     }
 
     /**
@@ -205,6 +211,7 @@ final class SiteReleasePlanner
             $themeMeta = ['theme'=>$layout->metadata($plan['theme'],$plan['items'])];
         }
         $artifacts = [];
+        foreach ($plan['block_styles'] as $record) $artifacts[ltrim($record['path'],'/')]=$record['bytes'];
         $routes = [];
         $itemMap = [];
         $sitemap = [];
@@ -249,7 +256,8 @@ final class SiteReleasePlanner
             'items' => $itemMap, 'routes' => $routes, 'redirects' => $plan['redirects'],
             'fallback' => ['path' => '/404', 'status' => 404, 'artifact' => '404.html'],
             'artifacts' => $artifacts,
-        ] + $themeMeta + ($plan['media']===null?[]:['media'=>$plan['media'],'snapshot_schema_version'=>3]);
+        ] + $themeMeta + ($plan['media']===null?[]:['media'=>$plan['media'],'snapshot_schema_version'=>3])
+            + ($plan['block_styles']===[]?[]:['block_styles'=>BlockStyles::metadata($plan['block_styles'])]);
     }
 
     private function resolveMedia(array $plan,array $supplied): array
@@ -275,7 +283,7 @@ final class SiteReleasePlanner
         );
         if ($plan['theme'] !== null) {
             if ($trustedThemeCss !== ThemePackage::stylesheet($plan['theme'])) $this->invalid('invalid_theme','Stylesheet differs from frozen theme bytes.');
-            return (new ThemeRenderer($this->renderer))->renderPage($plan['theme'],$item,$media,$context);
+            return (new ThemeRenderer($this->renderer))->renderPage($plan['theme'],$item,$media,$context,$plan['block_styles']);
         }
         return $this->renderer->renderPage($seo['title'], $item['body'], $media, $trustedThemeCss, $context);
     }

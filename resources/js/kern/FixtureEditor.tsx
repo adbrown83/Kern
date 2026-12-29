@@ -7,16 +7,18 @@ import { allowedBlockTypes, compatibilityIssue, inspectMarkup, emptyParagraphMar
 import { createHistory, recordHistory, undoHistory, redoHistory } from './editorHistory';
 import type { EditorHistory } from './editorHistory';
 import { LayoutContractContext, permittedLayoutBlocks, type LayoutContract } from './layoutBlocks';
-import { protectedContext, verifiedStylesheet, type SiteEditorContext, type ThemeEditorStylesheet } from './siteContext';
+import { protectedContext, verifiedStylesheet, verifiedGalleryStylesheet, type SiteEditorContext, type ThemeEditorStylesheet } from './siteContext';
 export type {SiteEditorContext,ThemeEditorStylesheet} from './siteContext';
-import {ManagedMediaContext,ManagedImageContentControls,managedMediaUpload} from './managedImageEditor';
+import {ManagedMediaContext,ManagedImageContentControls,ManagedGalleryControls,managedMediaUpload} from './managedImageEditor';
 import {allowedImageURL,managedImageRatios} from './imageContract';
 import themeCss from '../../../themes/starter/theme.css?inline';
+import galleryCss from '../../../resources/kern/gallery-v1.css?raw';
 
 export type FixtureEditorProps = LayoutContract & {
   siteContext?: SiteEditorContext;
   layoutStylesheet?: ThemeEditorStylesheet;
   enableManagedMedia?: boolean;
+  expectsGalleryStyle?: boolean;
   initialMarkup: string;
   onPersistentMarkupChange: (markup: string) => void;
   onReady?: () => void;
@@ -78,6 +80,9 @@ function EditorTools({empty,managedMedia,siteContextControl,siteContextAvailable
       {managedMedia&&selected.name==='core/image'&&<button className="kern-editor-tool" type="button" onClick={()=>{
         const target=panel.current?.closest('.kern-editor')?.querySelector<HTMLElement>('#kern-image-settings');target?.focus();target?.scrollIntoView({block:'nearest'});
       }}>Image settings</button>}
+      {managedMedia&&selected.name==='core/gallery'&&<button className="kern-editor-tool" type="button" onClick={()=>{
+        const target=panel.current?.closest('.kern-editor')?.querySelector<HTMLElement>('#kern-gallery-settings');target?.focus();target?.scrollIntoView({block:'nearest'});
+      }}>Gallery settings</button>}
       {siteContextControl&&<button className="kern-editor-tool" type="button" disabled={!siteContextAvailable} aria-pressed={showSiteContext} onClick={onToggleSiteContext}>{showSiteContext?'Hide Site Context':'Show Site Context'}</button>}
       <span aria-live="polite">{label?`${label} selected`:'Select a block to edit its settings.'}</span>
     </div>
@@ -100,7 +105,7 @@ function EditorTools({empty,managedMedia,siteContextControl,siteContextAvailable
   </div>;
 }
 
-export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady, onInvalidBlocks, onContextValidity, readOnly = false, mode='content',layoutFields,layoutParts,layoutEntryId,siteContext,layoutStylesheet,enableManagedMedia=false }: FixtureEditorProps) {
+export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady, onInvalidBlocks, onContextValidity, readOnly = false, mode='content',layoutFields,layoutParts,layoutEntryId,siteContext,layoutStylesheet,enableManagedMedia=false,expectsGalleryStyle }: FixtureEditorProps) {
   const managedMedia=enableManagedMedia&&mode==='content';
   const contract:LayoutContract={mode,layoutFields,layoutParts,layoutEntryId,managedMedia};
   const sourceStyle=mode==='content'?siteContext?.stylesheet:layoutStylesheet??siteContext?.stylesheet;
@@ -122,7 +127,7 @@ export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady
   const styleIssue=hasContextOrStyle&&(!styleShape||(checked&&approvedStyle.css===null));
   const [uploadNotice,setUploadNotice]=useState('');
   const [showSiteContext,setShowSiteContext]=useState(false);
-  const allowedSettings=useMemo(()=>({...settings,allowedBlockTypes:[...allowedBlockTypes,...permittedLayoutBlocks({mode,layoutEntryId})],
+  const allowedSettings=useMemo(()=>({...settings,allowedBlockTypes:[...allowedBlockTypes.filter(n=>n!=='core/gallery'||managedMedia),...permittedLayoutBlocks({mode,layoutEntryId})],
     ...(managedMedia&&!readOnly?{mediaUpload:(request:Parameters<typeof managedMediaUpload>[0])=>managedMediaUpload(request,setUploadNotice),allowedMimeTypes:{png:'image/png',jpg:'image/jpeg',webp:'image/webp'},imageDefaultSize:'full',imageSizes:[{slug:'full',name:'Full size'}],imageEditing:false,__experimentalFeatures:{dimensions:{defaultAspectRatios:false,aspectRatios:{theme:managedImageRatios}}}}:{})}),[mode,layoutEntryId,managedMedia,readOnly]);
   // Intentionally read markup only as a mount input; parent remounts for a deliberate reopen.
   const [initial] = useState(() => inspectMarkup(initialMarkup,contract));
@@ -136,7 +141,19 @@ export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady
   // actual verified context. Save/edit and authorized exact preview are
   // independent. Invalidate synchronously before paint on pending/new unsafe
   // context; never treat fallback style/body as a successful context.
-  const contextValid=mode==='content'&&!readOnly&&initial.isValid&&!!context.sections&&checked&&approvedStyle.css!==null;
+  const galleryStyles=siteContext?.block_styles;
+  const gallerySource=galleryStyles?.gallery;
+  const [galleryVerified,setGalleryVerified]=useState<{source:typeof gallerySource;valid:boolean}|null>(null);
+  const galleryNeedsStyle=managedMedia&&(expectsGalleryStyle??initialMarkup.includes('<!-- wp:gallery'));
+  useEffect(()=>{
+    if(!gallerySource)return;
+    let active=true;
+    verifiedGalleryStylesheet(gallerySource,galleryCss).then(valid=>{if(active)setGalleryVerified({source:gallerySource,valid})},()=>{if(active)setGalleryVerified({source:gallerySource,valid:false})});
+    return ()=>{active=false};
+  },[gallerySource]);
+  const galleryStyleValid=galleryStyles===undefined?!galleryNeedsStyle:
+    !!galleryStyles&&Object.keys(galleryStyles).length===1&&!!gallerySource&&galleryVerified?.source===gallerySource&&galleryVerified.valid;
+  const contextValid=galleryStyleValid&&mode==='content'&&!readOnly&&initial.isValid&&!!context.sections&&checked&&approvedStyle.css!==null;
   useLayoutEffect(()=>{onContextValidity?.(contextValid);},[contextValid,siteContext,onContextValidity]);
 
   useEffect(() => {
@@ -218,7 +235,12 @@ export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady
 
   const rejectExternalDrop=(event:React.DragEvent<HTMLDivElement>)=>{
     const types=Array.from(event.dataTransfer.types);
-    if(types.includes('Files')&&!types.includes('text/uri-list'))return;
+    if(types.includes('Files')&&!types.includes('text/uri-list')){
+      if(typeof (event.target as Element|null)?.closest==='function'&&(event.target as Element).closest('[data-type="core/gallery"]')){
+        event.preventDefault();event.stopPropagation();setPasteNotice('Add gallery images from the approved media library.');
+      }
+      return;
+    }
     const text=event.dataTransfer.getData('text/uri-list')+' '+event.dataTransfer.getData('text/html')+' '+event.dataTransfer.getData('text/plain');
     if(types.includes('text/uri-list')||/<img\b|wp:image|https?:\/\//i.test(text)){
       event.preventDefault();event.stopPropagation();setPasteNotice('Use the approved media library; external image drops are not supported.');
@@ -247,6 +269,7 @@ export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady
       {stylePending&&<p role="status">Checking saved layout style…</p>}
       {styleIssue&&<p role="status">The approved theme stylesheet could not be verified. Showing editable body with default styles; use the saved-revision preview to inspect the effective theme.</p>}
       {context.issue&&<p role="status">{context.issue}</p>}
+      {siteContext&&!galleryStyleValid&&<p role="status">The approved Gallery stylesheet could not be verified. Saving remains available; review the exact saved-revision preview.</p>}
       {context.sections&&<p className="kern-context-status">{showSiteContext?'Saved site layout · header, footer and layout bindings are protected. Only the body is editable here.':'Editing page content · shared site layout is verified but hidden. Show Site Context to view it.'}</p>}
       <SlotFillProvider>
         <ManagedMediaContext.Provider value={{enabled:managedMedia&&!readOnly,notice:setPasteNotice}}>
@@ -254,7 +277,7 @@ export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady
         <BlockEditorProvider value={blocks} settings={allowedSettings}
           onInput={(next) => update(next)} onChange={(next) => update(next)}>
           <EditorTools empty={blocks.length===0||(blocks.length===1&&blocks[0].name==='core/paragraph'&&serialize(blocks)===emptyParagraphMarkup())} managedMedia={managedMedia} siteContextControl={mode==='content'} siteContextAvailable={mode==='content'&&!!context.sections} showSiteContext={showSiteContext} onToggleSiteContext={()=>setShowSiteContext(v=>!v)} onPaste={onPaste} onDrop={rejectExternalDrop}/>
-          <BlockCanvas height="640px" styles={[{ css },{css: `.kern-layout-slot{display:grid;gap:.35rem;padding:1rem;border:1px dashed #74837b;background:#f6f7f5;color:#172720}.kern-layout-slot small{font-size:.75em}.kern-layout-slot label{display:grid;gap:.25rem}.kern-layout-slot select{max-width:100%}[data-kern-protected]{pointer-events:none;user-select:none}.kern-content .wp-block-image .components-resizable-box__handle{display:none!important}`}] }>
+          <BlockCanvas height="640px" styles={[...(managedMedia?[{css:galleryCss}]:[]),{ css },{css: `.kern-layout-slot{display:grid;gap:.35rem;padding:1rem;border:1px dashed #74837b;background:#f6f7f5;color:#172720}.kern-layout-slot small{font-size:.75em}.kern-layout-slot label{display:grid;gap:.25rem}.kern-layout-slot select{max-width:100%}[data-kern-protected]{pointer-events:none;user-select:none}.kern-content .wp-block-image .components-resizable-box__handle{display:none!important}.kern-content [data-type="core/gallery"] .block-editor-media-placeholder__upload-button{display:none!important}`}] }>
             {showSiteContext&&context.sections?.header_html}
             <main className="kern-content" onKeyDownCapture={onHistoryKey} onPasteCapture={onPaste} onDropCapture={rejectExternalDrop}>
               {showSiteContext&&context.sections?.before_html}
@@ -264,6 +287,7 @@ export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady
             {showSiteContext&&context.sections?.footer_html}
           </BlockCanvas>
           <ManagedImageContentControls/>
+          <ManagedGalleryControls/>
         </BlockEditorProvider>
         </LayoutContractContext.Provider>
         </ManagedMediaContext.Provider>

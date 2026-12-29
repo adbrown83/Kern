@@ -116,3 +116,18 @@ diagnostic screenshots outside source. This runner does not claim a complete
 keyboard-only journey from login, WCAG certification, renderer/public
 geometry, permissions, publication or outage acceptance; Guard owns those
 separate actual-runtime checks.
+
+
+## Gallery ordered picker
+
+The same managed media picker supports a native Gallery's bounded new-image
+selection. Existing IDs (including repeated or retired occurrences) count
+against the 12-child bound but are never returned as new picks; the editor
+owns exact append to existing native children. The mock harness verifies
+paging/search retention, explicit order and keyboard buttons for new picks,
+removal, active/current ID and source rechecks before any callback,
+retirement-race refusal without partial insert, count and cap, 320px reflow,
+append-only output and cancellation focus. No new bulk-upload or stock
+Gallery editor behavior is asserted by this synthetic API test. The
+actual integrated UI/renderer gate verifies native Gallery persistence,
+duplicate-child preservation, controls and matched public geometry.
