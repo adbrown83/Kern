@@ -46,7 +46,11 @@ It uses a loopback-only synthetic same-origin API and 125 fictional page records
 Verify actual browser search across pages, server-driven paging, exact selected
 revisions across pages, explicit review, unselected draft retention, native
 Gutenberg editing and save, back-link query/focus restoration, and no page-level
-overflow at 390 CSS pixels. Optional FRAME_SCREENSHOTS points to a disposable
+overflow at 390 CSS pixels. The compact inspector opens with focus on its
+heading and returns focus to its initiating toggle. A fresh synthetic first
+release selects specific homepage/fallback, service/staff/article and a header
+override across type and layout navigation; the stale original saved revision
+blocks review (not silently replaced) and an unselected service remains private. Optional FRAME_SCREENSHOTS points to a disposable
 directory outside this checkout; screenshots are not required or committed.
 This shell smoke does not exercise the actual database, publication engine,
 layout source/reset API, context integrity or theme fidelity. Guard's merged

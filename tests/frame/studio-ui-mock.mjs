@@ -33,6 +33,13 @@ const add=(type,title,path,fields={},body=emptyBody)=>{
 };
 const home=add('page','Homepage','/'),fallback=add('page','Not found','/404');
 const privateDraft=add('service','Private draft','/services/private-draft',{summary:'Not selected'});
+const service=add('service','Selected service','/services/selected',{summary:'Selected'});
+const staff=add('staff','Selected staff','/staff/selected',{role:'Sample'});
+const article=add('article','Selected article','/news/selected',{summary:'Selected',published_on:'2026-12-29'});
+const layoutBody='<!-- wp:paragraph -->\n<p>Synthetic header override</p>\n<!-- /wp:paragraph -->';
+const header={theme_id:'kern-starter',kind:'part',id:'header',label:'Header',theme_version:'0.1.0',roles:[],compatible_types:[],layout_fields:[],layout_parts:[],region:'header',admin_editable:true,source_changed:false,
+  source:{theme_version:'0.1.0',sha256:digest(emptyBody),body:emptyBody},draft_revision_id:randomUUID(),published_revision_id:null,capabilities:{can_edit:true,can_reset:true,can_publish:true}};
+header.draft={id:header.draft_revision_id,body:layoutBody,mode:'override',base_theme_version:'0.1.0',base_source_sha256:header.source.sha256};
 for(let n=1;n<=123;n++)add('page','Example page '+String(n).padStart(3,'0'),'/example-'+n);
 for(const t of types){t.columns=[{key:'title',label:'Title',sortable:true},{key:'path',label:'Path',sortable:true},{key:'status',label:'Live / draft',sortable:false},{key:'updated_at',label:'Modified',sortable:true},...t.fields.map(f=>({key:'fields.'+f.name,label:f.name,sortable:false}))];}
 home.published_revision_id=home.draft.id;fallback.published_revision_id=fallback.draft.id;
@@ -46,13 +53,15 @@ const getBody=async request=>{let text='';for await(const chunk of request){text
 const server=createServer(async(req,res)=>{
   const url=new URL(req.url,'http://127.0.0.1');
   try{
-    if(url.pathname==='/admin'||/^\/admin\/content\/[a-f0-9-]{36}$/.test(url.pathname)){
-      const contentId=url.pathname==='/admin'?'':url.pathname.split('/').at(-1);
+    if(url.pathname==='/admin'||url.pathname==='/admin/layouts'||/^\/admin\/content\/[a-f0-9-]{36}$/.test(url.pathname)){
+      const contentId=['/admin','/admin/layouts'].includes(url.pathname)?'':url.pathname.split('/').at(-1);
       return html(res,200,'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="csrf-token" content="synthetic-test-only">'+
         (bundle.css||[]).map(c=>'<link rel="stylesheet" href="/build/'+c+'">').join('')+'</head><body><div id="kern-app" data-content-id="'+contentId+'"></div><script type="module" src="/build/'+bundle.file+'"></script></body></html>');
     }
     if(url.pathname==='/api/v1/content-types')return response(res,200,{types});
     if(url.pathname==='/api/v1/site/theme')return response(res,200,theme());
+    if(url.pathname==='/api/v1/layouts')return response(res,200,{entries:[header],theme:theme(),capabilities:capsTheme()});
+    if(url.pathname==='/api/v1/layouts/part/header')return response(res,200,header);
     if(url.pathname==='/api/v1/content'&&req.method==='GET'){
       const q=url.searchParams, type=q.get('type')||'page',status=q.get('status')||'active',query=(q.get('q')||'').toLowerCase();
       const result=[...records.values()].filter(r=>r.type===type&&r.status===status&&[r.title,r.path,...Object.values(r.fields)].some(v=>v.toLowerCase().includes(query)));
@@ -106,10 +115,11 @@ const server=createServer(async(req,res)=>{
         return response(res,422,latest);
       }
       if(!activeRelease)assert(input.selection.some(x=>x.id===home.id)&&input.selection.some(x=>x.id===fallback.id));
+      for(const r of input.layout_selection??[]){assert.deepEqual(r,{kind:'part',id:'header',revision_id:header.draft_revision_id});header.published_revision_id=r.revision_id;}
       for(const item of input.selection){const r=records.get(item.id);assert.equal(item.revision_id,r.draft.id);r.published_revision_id=item.revision_id;}
       activeRelease=createHash('sha256').update(input.request_id).digest('hex');
       latest={request_id:input.request_id,snapshot_id:randomUUID(),status:'published',release_id:activeRelease,active_release_id:activeRelease,
-        selection:input.selection,archive_ids:[],requested_theme_version:input.theme_version??null,theme_version:input.theme_version??null,theme_id:'kern-starter',published_revisions:Object.fromEntries([...records.values()].filter(x=>x.published_revision_id).map(x=>[x.id,x.published_revision_id])),error_reason:null};
+        selection:input.selection,archive_ids:[],layout_selection:input.layout_selection??[],published_layout_revisions:header.published_revision_id?{'part:header':header.published_revision_id}:{},requested_theme_version:input.theme_version??null,theme_version:input.theme_version??null,theme_id:'kern-starter',published_revisions:Object.fromEntries([...records.values()].filter(x=>x.published_revision_id).map(x=>[x.id,x.published_revision_id])),error_reason:null};
       return response(res,200,latest);
     }
     if(url.pathname.startsWith(pub+'/'))return response(res,latest&&url.pathname===pub+'/'+latest.request_id?200:404,latest??{});
@@ -170,13 +180,47 @@ try{
   assert(requestLog.filter(x=>x.kind==='save').at(-1).input.body.includes('Studio content edit'));
   await shot('editor-desktop');
   await page.setViewportSize({width:390,height:844});await shot('editor-mobile');
+  const details=page.getByRole('button',{name:'Details',exact:true});if(await details.getAttribute('aria-expanded')==='true')await details.click();
+  await details.click();await page.waitForFunction(()=>document.activeElement?.id==='studio-inspector-heading');
+  await page.getByRole('button',{name:'Back to editor',exact:true}).click();await page.waitForFunction(()=>document.activeElement?.textContent?.trim()==='Details');
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Mobile editor overflow');
   await page.getByRole('link',{name:'Back to pages',exact:true}).click();
   await page.getByRole('link',{name:'Example page 123',exact:true}).waitFor();assert.equal(page.url(),returnUrl);
   await page.waitForFunction(()=>document.activeElement?.textContent==='Example page 123');
   await page.getByRole('button',{name:'Clear filters'}).click();await page.getByText('Showing 1–25 of 125',{exact:true}).waitFor();
   await shot('directory-mobile');assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Mobile directory overflow');
+  // A fresh synthetic site has no release. First explicit mixed content/layout
+  // basket must keep selected exact IDs across types, search and full navigation.
+  latest=null;activeRelease=null;for(const r of records.values())r.published_revision_id=null;
+  await page.setViewportSize({width:1586,height:992});await page.goto(base+'/admin?type=page&q=Homepage');
+  const homeSelect=page.getByRole('checkbox',{name:'Select Homepage (/)',exact:true});
+  await homeSelect.check();
+  const oldHome=home.draft.id;home.draft.id=randomUUID();
+  await page.getByRole('button',{name:'Review selected changes',exact:true}).click();
+  const stale=page.getByRole('dialog',{name:'Review changes'});await stale.getByRole('alert').filter({hasText:'A newer saved revision exists'}).waitFor();
+  assert(await stale.getByRole('button',{name:'Publish 1 selected change',exact:true}).isDisabled());
+  assert(await stale.getByText(oldHome,{exact:false}).count());
+  await stale.getByRole('button',{name:'Close review',exact:true}).click();
+  await page.reload();await homeSelect.uncheck();await homeSelect.check();
+  await page.getByLabel('Search content').fill('Not found');await page.getByRole('button',{name:'Search',exact:true}).click();
+  await page.getByRole('checkbox',{name:'Select Not found (/404)',exact:true}).check();
+  for(const [name,label] of [['Services','Select Selected service (/services/selected)'],['Staff','Select Selected staff (/staff/selected)'],['Articles','Select Selected article (/news/selected)']]){
+    await page.getByRole('link',{name,exact:true}).click();await page.getByRole('checkbox',{name:label,exact:true}).check();
+  }
+  await page.getByRole('link',{name:'Layouts',exact:true}).click();
+  await page.getByRole('checkbox',{name:'Select Header (part: header)',exact:true}).check();
+  await page.getByRole('button',{name:'Review selected changes',exact:true}).click();
+  const mixed=page.getByRole('dialog',{name:'Review changes'});await mixed.waitFor();
+  for(const title of ['Homepage','Not found','Selected service','Selected staff','Selected article','Header'])assert(await mixed.getByText(title,{exact:true}).count());
+  assert(await mixed.getByText('Approved theme version:',{exact:false}).count());
+  const finished=page.waitForResponse(r=>r.url().endsWith('/api/v1/site/publications')&&r.request().method()==='POST');
+  await mixed.getByRole('button',{name:'Publish 6 selected changes',exact:true}).click();
+  const actual=await finished;assert.equal(actual.status(),200);
+  const last=requestLog.filter(x=>x.kind==='publish').at(-1).input;
+  assert.deepEqual(last.selection.map(x=>x.id).sort(),[home.id,fallback.id,service.id,staff.id,article.id].sort());
+  assert.deepEqual(last.layout_selection,[{kind:'part',id:'header',revision_id:header.draft_revision_id}]);assert.equal(last.theme_version,'0.1.0');
+  assert.equal(privateDraft.published_revision_id,null);assert.equal(header.published_revision_id,header.draft_revision_id);
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
-  console.log('PASS actual bundled Studio directory/editor via synthetic API: 125 records, server-paged search, 2-page exact selection review/publish, unselected draft privacy, native Gutenberg save, keyboard skip and return row focus, mobile no page overflow.');
+  console.log('PASS actual bundled Studio directory/editor via synthetic API: 125 records, server-paged search, 2-page exact selection review/publish, unselected draft privacy, native Gutenberg save, keyboard skip and return row focus, mobile inspector focus/return and no page overflow; stale original revision blocked; initial explicit mixed five content records and one layout (private record excluded).');
   console.log('Not integration or theme parity evidence. Test adapter simulates backend and prior release.');
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}

@@ -71,7 +71,7 @@ export function ReviewDialog({title,children,onClose,actions}:{title:string;chil
     return()=>{if(dialog.current?.open)dialog.current.close();prior.current?.isConnected&&prior.current.focus();};
   },[]);
   return <dialog ref={dialog} className="studio-dialog" aria-label={title} onCancel={e=>{e.preventDefault();onClose();}}>
-    <header><h2>{title}</h2><button type="button" aria-label="Close review" className="studio-icon-button" onClick={onClose}><StudioIcon name="close"/></button></header>
+    <header><h2>{title}</h2><button type="button" aria-label="Dismiss dialog" className="studio-icon-button" onClick={onClose}><StudioIcon name="close"/></button></header>
     <div className="studio-dialog-body">{children}</div>
     <footer className="studio-dialog-actions">{actions}</footer>
   </dialog>;
