@@ -36,17 +36,44 @@ export function managedMediaUpload(request:UploadRequest,notice:(message:string)
   }).catch(err=>fail(err instanceof MediaApiError?(err.fieldErrors.file||err.message):'Image upload could not be confirmed.'));
 }
 type PickerProps={allowedTypes?:string[];multiple?:boolean|string;gallery?:boolean;value?:number|number[];onSelect:(item:MediaSelection)=>void;onClose?:()=>void;render:(args:{open:()=>void})=>ReactNode};
+// A stock Replace menu item can unmount or be hidden while its portal
+// opens. Capture that exact contextual trigger, otherwise the same selected
+// Image block root. Never redirect focus to an unrelated block/body.
+function openReplaceTrigger(prior:HTMLElement|null):HTMLElement|null{
+  if(!prior?.closest('.block-editor-media-replace-flow__options'))return null;
+  const candidates=Array.from(prior.ownerDocument.querySelectorAll<HTMLElement>('button[aria-expanded="true"][aria-haspopup="true"]'))
+    .filter(el=>el.closest('.block-editor-block-toolbar')&&['Replace','Add image'].includes(el.textContent?.trim()??''));
+  return candidates.length===1?candidates[0]:null;
+}
+function focusNativeTarget(target:HTMLElement|null):boolean{
+  if(!target?.isConnected||!target.getClientRects().length||target.closest('[inert],[aria-hidden="true"]')||target.matches(':disabled'))return false;
+  const style=target.ownerDocument.defaultView?.getComputedStyle(target);
+  if(style?.visibility==='hidden'||style?.display==='none')return false;
+  target.focus({preventScroll:false});
+  return target.ownerDocument.activeElement===target;
+}
+function restoreNativeImageFocus(trigger:HTMLElement|null,clientId:string|null){
+  if(focusNativeTarget(trigger)||!clientId)return;
+  for(const frame of document.querySelectorAll<HTMLIFrameElement>('iframe[name="editor-canvas"]')){
+    const root:HTMLElement|null|undefined=frame.contentDocument?.getElementById('block-'+clientId);
+    if(root?.dataset.block===clientId&&root.dataset.type==='core/image'&&focusNativeTarget(root))return;
+  }
+}
 function KernMediaUpload(props:PickerProps){
   const {enabled}=useContext(ManagedMediaContext);
   const [open,setOpen]=useState(false);
-  const focus=useRef<HTMLElement|null>(null),chosen=useRef<MediaItem|null>(null);
+  const selectedImageId=useSelect(select=>{
+    const editor=select(blockEditorStore),id=editor.getSelectedBlockClientId();
+    return id&&editor.getBlockName(id)==='core/image'?id:null;
+  },[]);
+  const focus=useRef<HTMLElement|null>(null),replaceTrigger=useRef<HTMLElement|null>(null),imageId=useRef<string|null>(null),chosen=useRef<MediaItem|null>(null);
   if(!enabled||props.multiple||props.gallery||props.allowedTypes?.some(t=>t!=='image'&&!t.startsWith('image/')))return null;
   const close=()=>{
     const item=chosen.current;chosen.current=null;setOpen(false);props.onClose?.();
     if(item&&!item.retired)props.onSelect(selection(item));
   };
-  return <>{props.render({open:()=>{focus.current=captureMediaFocus();chosen.current=null;setOpen(true)}})}
-    {open&&<MediaPickerDialog value={typeof props.value==='number'?props.value:null} onSelect={item=>{chosen.current=item;}} onClose={close} restoreFocusTo={focus.current}/>}</>;
+  return <>{props.render({open:()=>{focus.current=captureMediaFocus();replaceTrigger.current=openReplaceTrigger(focus.current);imageId.current=selectedImageId;chosen.current=null;setOpen(true)}})}
+    {open&&<MediaPickerDialog value={typeof props.value==='number'?props.value:null} onSelect={item=>{chosen.current=item;}} onClose={close} restoreFocusTo={focus.current} onRestoreFocus={()=>restoreNativeImageFocus(replaceTrigger.current,imageId.current)}/>}</>;
 }
 // Public filter types are erased by Gutenberg withFilters; preserve native
 // picker/upload/replace props while removing unsupported URL entry controls.

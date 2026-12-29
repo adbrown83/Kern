@@ -121,3 +121,18 @@ refuses the genuine 303-byte synthetic PNG before any additional POST,
 clears the temporary preview, and visibly states the configured ceiling.
 Seven managed-image and five native presentation groups passed with the
 paired configured-limits shared adapter.
+
+## Native picker cancellation focus
+
+A native Replace menu item may disappear (or remain connected but
+unfocusable) while the media picker is open. The picker captures the
+actual contextual open toolbar trigger and selected native Image block
+identity before opening. When Frame's dialog cannot restore the original
+visible opener, the narrow fallback focuses that exact toolbar trigger,
+or that same Image root in the actual editor iframe. It never sends
+focus to a generic document body or unrelated block. The disposable
+320px native browser acceptance verifies Escape restores the exact
+initial Image chooser button, then Replace-picker Escape restores the
+contextual toolbar or original selected Image, with canonical bytes
+unchanged. It uses the paired Frame modal-focus and popover-placement
+corrections, not a substitute menu.
