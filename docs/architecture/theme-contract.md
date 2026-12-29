@@ -101,6 +101,10 @@ Freeze exact selected content revisions and role/type/template bindings; theme m
 
 Activation must switch the coherent verified artifact/route/dependency manifest only after successful validation. A failed template update or unresolved part/binding leaves the prior release live. Rollback restores the prior coherent public template/part, content, route and asset snapshot; do not undo later drafts, source work, user records, form submissions or transactions. Export/restore retains stable IDs, resolved theme versions, overrides, explicit reset history and schema references; do not include secrets or private submissions in ordinary theme exports.
 
+## Confirmed future theme and plugin boundary
+
+The [approved product scope](product-scope.md) defines the next planned theme controls (default/wide/full, bounded spacing, semantic layouts, theme fonts/palette, named button styles), global logo variants, developer theme patterns and editor regular/synced patterns. Functional blocks from trusted developer plugins must not depend on a particular theme. The future `site/themes` and `site/plugins` directory convention is planned; current approved source/import paths remain unchanged until a separately reviewed migration. Exact controls, schemas, safe custom components and adapter contracts still need verification.
+
 ## Phase 2B acceptance targets
 
 - The five starter roles render a fictional website. A developer adds an extra layout and uses it with more than one compatible type, and uses two compatible layouts for one type, without adding a platform-specific content-type template requirement.
