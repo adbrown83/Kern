@@ -12,7 +12,7 @@ Status: source workstream checkpoint, not Phase 2B1 integrated acceptance or pro
 
 ## Isolated actual Chromium evidence
 
-The original 17/17 expanded editor regression and 17/17 admin state unit tests passed, as did strict TypeScript and production Vite build. New isolated browser harness with localStorage mock persistence passed nine check groups: protected header/field/title/footer around real body; editable body exact save/reopen excludes context; same-byte synthetic static reference computed styling at desktop/mobile; native field choice change, stock paragraph edit and exact reopen; native slash insertion of a new field with validated binding and exact reopen; same editor header edit/nav retention; incompatible context/missing/duplicate slot/noncanonical retention; unsafe fragment/style rejection. No observed external/WordPress requests, warnings or errors in this fixture. Pointer/keyboard protected context and actual draft/publish server workflow still need integrated independent Gate checks.
+The original 17/17 expanded editor regression and 17/17 admin state unit tests passed, as did strict TypeScript and production Vite build. New isolated browser harness with localStorage mock persistence passed ten check groups: protected header/field/title/footer around real body; real forward/backward keyboard traversal never enters inert protected content or navigates away; editable body exact save/reopen excludes context; same-byte synthetic static reference computed styling at desktop/mobile; native field choice change, stock paragraph edit and exact reopen; native slash insertion of a new field with validated binding and exact reopen; same editor header edit/nav retention; incompatible context/missing/duplicate slot/noncanonical retention; unsafe fragment/style rejection. No observed external/WordPress requests, warnings or errors in this fixture. Actual draft/publish server workflow and protected context within the integrated Studio shell still need independent gate checks.
 
 Exact generated source fixtures (no final newline), with real browser edits:
 
@@ -23,7 +23,19 @@ Exact generated source fixtures (no final newline), with real browser edits:
 | `kern-layout-header.html` | `c854e2edfd5084ad61c93b4d38ed0523d00a64411a6eef94ef69e8df623a7c8a` |
 | `kern-layout-header-edited.html` | `ae4064b1680df2d1287d087c705d51970335ab19f8f1c81bf324e371f62d9107` |
 
-Press separately verified all four exact built fixture bodies against the actual native PHP layout grammar. Initial parity comparison with actual Press HTML and editor exposed insufficient shared stock visual CSS (columns/buttons had no intended layout, inconsistent button visual defaults and body margin). Shared CSS and renderer comparison follow-up required; synthetic style pass is not full effective theme parity. No admin screenshot, client data, generated assets or browser logs included.
+Press separately verified all four exact built fixture bodies against the actual native PHP layout grammar. Initial parity comparison with actual Press HTML and editor exposed insufficient shared stock visual CSS (columns/buttons had no intended layout, inconsistent button visual defaults and body margin). The shared, narrow stock CSS was then added by Press and verified in the actual renderer/iframe follow-up below. Synthetic checks alone are not full theme parity. No admin screenshot, client data, generated assets or browser logs included.
+
+## Actual Press renderer + editor shared stylesheet proof
+
+After the shared theme CSS correction, a native PHP `ThemeRenderer`/`ThemePackage` fixture generator supplies synthetic exact saved layout context and static rendered HTML with the same frozen stylesheet. The public HTML is a real PHP renderer result, not hand-copied browser markup. Two approved synthetic package snapshots were used: starter compiled CSS SHA-256 `de9ea50e5b8bccb94282ab1c25b07bae8ca6a0942a5e1a0557529ed3d89653a1` and an explicit synthetic 0.1.1 token variant SHA-256 `2388afa9f0c21c562a06a858280f2e23b3b109582b978d6e49c0d7cb1d39d14b` (48rem content width, Georgia, alternate colors and spacing). Existing compatible layout overrides are retained in the variant. No version or token was added to the real theme by this test.
+
+**10/10 viewport/theme pairs, 5,280 computed-style and geometry comparisons passed** at equal native iframe and visitor viewport widths of 1440, 1280, 768, 390 and 320 CSS px. The complete 13-stock-block canonical fixture remained intact; 16 representative elements (columns, column, buttons, button, list, quote, spacer, separator, image, figure, heading, paragraph, main, header, nav, footer) matched actual shared style properties exactly and relative x/y/width/height within two CSS pixels. Verified stylesheet response bytes/URL hash, expected title and date field/header/footer text, truly side-by-side equal columns above 781px and stacked equal-width columns at/below 781px, loaded 64×64 image, 48px spacer, no main horizontal overflow, no browser page errors or external/WordPress fetches. The isolated parity harness allows the required wide viewport; actual Studio shell sizing and selections remain Guard's integrated test scope.
+
+The fixture runner exercises exact native renderer plus native editor, **not** a real authenticated Laravel request, release activation, CDN, client workflow, full accessibility review or production performance claim. Template-specific layout labels and invisible editor-only control overlays are intentionally not pixel-identical public content. No broad WP styles, second editor or additional runtime CSS were added by Quill to force parity.
+
+## Exact source-layout regression
+
+The first default theme package was renderer-safe but each of its seven source documents ended in one trailing LF, not byte-canonical in the actual pinned editor. Press deliberately corrected those developer-owned source files and recomputed manifest digests. This was a source repair, not silent normalization of any persisted revision. The corrected seven starter files and eight files in a separately generated synthetic 0.2.0 upgrade (new compatible special layout and updated header) all passed exact manifest hash, native parser/serializer and actual editor mount/reopen: **15/15**. Real keyboard Enter after the selected content slot or header navigation block inserted a stock paragraph; editing/save/reopen succeeded on both page and header in each version (**4/4**), with exact source files unchanged. This proves that slot-only default templates can be edited through the same Gutenberg interaction, rather than requiring a pre-existing text paragraph. The independent server/override tests remain separate.
 
 ## Reproduce
 
@@ -35,10 +47,16 @@ npm run build
 node_modules/.bin/vite build --config tests/quill-editor/vite.config.ts
 mkdir -p tests/quill-editor/dist/fixtures
 cp public/fixtures/kern-sample.png tests/quill-editor/dist/fixtures/
+# After Press theme runtime is merged; optional first arg is a reviewed Press checkout.
+php tests/quill-editor/press-theme-fixture.php
 python3 -m http.server 5189 --bind 127.0.0.1 --directory tests/quill-editor/dist
 # separately in same disposable loopback environment with Playwright Chromium available:
 node tests/quill-editor/browser-acceptance.cjs
 node tests/quill-editor/theme-acceptance.cjs
+node tests/quill-editor/press-theme-parity.cjs
+node tests/quill-editor/layout-source-contract.cjs
+# Optionally pass reviewed starter and temporary generated upgrade theme dirs:
+# node tests/quill-editor/layout-source-contract.cjs themes/starter /path/to/synthetic-upgrade
 ```
 
 Optional `QUILL_PLAYWRIGHT_MODULE` / `QUILL_CHROMIUM_PATH` point to already installed test-only browser tools; no dependency/lock changes. Tests use an isolated synthetic loopback fixture only. Existing Phase 2A history/clipboard limits continue. Formal accessibility and production readiness, arbitrary developer asset loading, media picker, forms, patterns, query and migration remain later work.

@@ -34,7 +34,9 @@ import './harness.css';
 import type {SiteEditorContext} from '../../resources/js/kern/siteContext';
 import {protectedContext,verifiedStylesheet} from '../../resources/js/kern/siteContext';
 
-const mode=new URLSearchParams(location.search).get('mode')??'expanded';
+const query=new URLSearchParams(location.search);
+const mode=query.get('mode')??'expanded';
+const entryId=query.get('entry')??'header';
 const key='quill-phase2-fixture:'+mode;
 const defaults:Record<string,string>={
   expanded:expandedFixtureMarkup(),phase1:fixtureMarkup(),emptyParagraph:emptyParagraphMarkup(),
@@ -49,7 +51,7 @@ const ctx:SiteEditorContext={version:1,theme_id:'synthetic-test',theme_version:'
  after_html:'<p>Shared after-body note.</p>', footer_html:'<footer class="kern-site-footer kern-content"><p>Protected footer text</p></footer>'};
 const badCtx={...ctx,header_html:'<header><img src="https://example.invalid/guard" alt="bad" onerror="alert(1)"></header>'};
 const badStyle={...ctx,stylesheet:{...ctx.stylesheet,sha256:'0'.repeat(64)}};
-const layoutFields=['published_on','summary'];const layoutParts=['header','footer'];
+const layoutFields=['published_on','summary','role'];const layoutParts=['header','footer'];
 const editorMode=mode==='layout'?'template':mode==='part'?'part':'content';
 function Harness(){
   const [initial,setInitial]=useState(load);
@@ -61,18 +63,19 @@ function Harness(){
   const markReady=useCallback(()=>setReady(true),[]);
   const save=()=>{if(ready&&!invalid){localStorage.setItem(key,dirtyBody);setSaved(dirtyBody)}};
   const reopen=()=>{const next=load();setReady(false);setInvalid(false);setInitial(next);setDirtyBody(next);setSaved(next);setMount(n=>n+1)};
-  return <div className="test-shell">
+  return <div className={mode==='actualPress'?'test-shell theme-parity-shell':'test-shell'}>
     <h1>Quill local acceptance (mock storage only)</h1>
     <button type="button" onClick={save} disabled={!ready||invalid||dirtyBody===saved}>Save fixture</button>
     <button type="button" onClick={reopen}>Reopen saved</button>
     <p id="harness-status" role="status">{ready?'Editor ready':'Editor not ready'} / {invalid?'Invalid':'Valid'} / {dirtyBody===saved?'Clean':'Dirty'}</p>
-    <FixtureEditor key={mount} initialMarkup={initial} mode={editorMode} layoutFields={layoutFields} layoutParts={layoutParts} layoutEntryId={mode==='part'?'header':undefined} siteContext={mode==='actualPress'?(window as unknown as {__quillPressContext?:SiteEditorContext}).__quillPressContext:mode==='context'||mode==='layout'||mode==='part'?ctx:mode==='badContext'?badCtx:mode==='badStyle'?badStyle:undefined} onPersistentMarkupChange={setDirtyBody} onReady={markReady} onInvalidBlocks={setInvalid}/>
+    <FixtureEditor key={mount} initialMarkup={initial} mode={editorMode} layoutFields={layoutFields} layoutParts={layoutParts} layoutEntryId={mode==='part'?entryId:undefined} siteContext={mode==='actualPress'?(window as unknown as {__quillPressContext?:SiteEditorContext}).__quillPressContext:mode==='context'||mode==='layout'||mode==='part'?ctx:mode==='badContext'?badCtx:mode==='badStyle'?badStyle:undefined} onPersistentMarkupChange={setDirtyBody} onReady={markReady} onInvalidBlocks={setInvalid}/>
     <label htmlFor="canonical">Working canonical body</label><textarea id="canonical" readOnly value={dirtyBody} rows={6}/>
   </div>;
 }
 Object.assign(window,{quillAcceptance:{
   fixtures:defaults,
   siteContext:ctx,
+  inspectContract:(markup:string,contract:Parameters<typeof inspectMarkup>[1])=>{const r=inspectMarkup(markup,contract);return {isValid:r.isValid,issue:r.issue,serialized:r.serialized}},
   inspectLayout:(markup:string,kind:'content'|'template'|'part')=>{const r=inspectMarkup(markup,{mode:kind,layoutFields,layoutParts,layoutEntryId:kind==='part'?'header':undefined});return {isValid:r.isValid,issue:r.issue,serialized:r.serialized}},
   inspectContext:(value:SiteEditorContext)=>protectedContext(value).issue,
   checkStyle:async(value:SiteEditorContext['stylesheet'])=>{try{await verifiedStylesheet(value);return true}catch{return false}},

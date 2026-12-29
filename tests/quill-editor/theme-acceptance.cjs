@@ -34,6 +34,14 @@ const key='quill-phase2-fixture:';
    assert.ok(await canvas.locator('[data-kern-protected]').evaluateAll(es=>es.every(e=>e.inert&&e.getAttribute('contenteditable')==='false'&&!e.querySelector('[contenteditable=true]'))));
    assert.equal(await canvas.locator('[data-kern-protected] [data-type]').count(),0);
    check('Real Gutenberg canvas renders protected saved header, typed title/field, after-body and footer around actual editable body; no duplicated editable blocks');
+   assert.equal(await canvas.locator('header[data-kern-protected] a').first().evaluate(a=>{a.focus();return a.ownerDocument.activeElement===a}),false);
+   const focusBody=canvas.locator('[data-type="core/paragraph"][contenteditable=true]').first();await focusBody.click();
+   for(const key of [...Array(6).fill('Tab'),...Array(6).fill('Shift+Tab')]){
+     await page.keyboard.press(key);
+     assert.equal(await canvas.locator('body').evaluate(b=>!!b.ownerDocument.activeElement?.closest('[data-kern-protected]')),false);
+   }
+   assert.equal(new URL(page.url()).searchParams.get('mode'),'context');
+   check('Protected links cannot receive focus and real forward/backward keyboard traversal never enters protected layout or navigates away');
    const p=canvas.locator('[data-type="core/paragraph"][contenteditable=true]').first();
    const initial=await body();await p.click();await p.press('End');await page.keyboard.insertText(' In context.');await save();
    const edited=await body();assert.ok(edited.includes('In context.'));assert.ok(!edited.includes('Protected site title'));
