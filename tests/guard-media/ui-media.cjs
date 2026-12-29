@@ -51,14 +51,15 @@ const para=s=>'<!-- wp:paragraph -->\n<p>'+s+'</p>\n<!-- /wp:paragraph -->';
     const p=s.p,f=frame(p),paragraph=f.locator('p[contenteditable=true]').first();await paragraph.waitFor({timeout:60000});await paragraph.click();await p.keyboard.type('/image');
     // The pinned native slash completion lives in BlockCanvas; select via
     // standard option label, not direct store dispatch or forced DOM click.
-    const option=await visibleControl(p,f,'option',/^Image$/);await option.click();
+    const option=await visibleControl(p,f,'option',/^Image$/);assert(await option.isVisible());await p.keyboard.press('Enter');
     const block=f.locator('[data-type="core/image"]').first();await block.waitFor({timeout:20000});
-    const picker=block.getByRole('button',{name:/Media Library|Choose image|Select image/i}).first();await picker.waitFor({timeout:20000});
+    const picker=block.getByRole('button',{name:'Media Library',exact:true});await picker.waitFor({timeout:20000});
     ck('native managed Image placeholder has no arbitrary URL input',await block.getByRole('button',{name:/Insert from URL/i}).count()===0);
-    await picker.click();await choose(p,asset,true);await picker.waitFor();await picker.click();await choose(p,asset);
+    await picker.click();await choose(p,asset,true);await picker.waitFor();await p.waitForFunction(()=>{const doc=document.querySelector('iframe[name=editor-canvas]')?.contentDocument,el=doc?.activeElement;return el?.textContent?.trim()==='Media Library';},null,{timeout:5000});ck('cancelled picker restores native iframe trigger keyboard focus',await picker.evaluate(el=>el.ownerDocument.activeElement===el));await picker.click();await choose(p,asset);
     const im=block.locator('img').first();await im.waitFor({timeout:20000});
     assert((await im.getAttribute('src')).endsWith(asset.src));await im.evaluate(i=>i.decode().catch(()=>{}));
     ck('actual native Image insertion loads authorized selected managed pixels',await im.evaluate(i=>i.complete&&i.naturalWidth>0));
+    ck('selected image suggests library alt at insertion',await im.getAttribute('alt')===asset.default_alt);
     return block;
  }
  async function controls(p,block,alt,decorative){
