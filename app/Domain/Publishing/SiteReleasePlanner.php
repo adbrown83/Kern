@@ -18,8 +18,10 @@ final class SiteReleasePlanner
      */
     public function validate(array $snapshot): array
     {
-        $this->onlyKeys($snapshot, ['schema_version', 'origin', 'site_title', 'items', 'navigation', 'redirects'], 'invalid_snapshot');
-        if (($snapshot['schema_version'] ?? null) !== 1 || !is_string($snapshot['origin'] ?? null)
+        $this->onlyKeys($snapshot, ['schema_version', 'origin', 'site_title', 'items', 'navigation', 'redirects','theme'], 'invalid_snapshot');
+        if (!in_array($snapshot['schema_version'] ?? null,[1,2],true)
+            || (($snapshot['schema_version']===2)!==isset($snapshot['theme']))
+            || (isset($snapshot['theme'])&&!is_array($snapshot['theme'])) || !is_string($snapshot['origin'] ?? null)
             || !is_string($snapshot['site_title'] ?? null)
             || !is_array($snapshot['items'] ?? null) || !array_is_list($snapshot['items'])
             || !is_array($snapshot['navigation'] ?? null) || !array_is_list($snapshot['navigation'])
@@ -38,7 +40,7 @@ final class SiteReleasePlanner
             if (!is_array($item)) {
                 $this->invalid('invalid_snapshot', 'Invalid snapshot item.');
             }
-            $this->onlyKeys($item, ['id', 'type', 'revision_id', 'title', 'path', 'body', 'contract_version', 'fields', 'locale', 'seo'], 'invalid_snapshot');
+            $this->onlyKeys($item, ['id', 'type', 'revision_id', 'title', 'path', 'body', 'contract_version', 'fields', 'locale', 'seo','template_id'], 'invalid_snapshot');
             foreach (['id', 'type', 'revision_id', 'title', 'path', 'body', 'locale'] as $key) {
                 if (!is_string($item[$key] ?? null)) {
                     $this->invalid('invalid_snapshot', 'Missing or invalid item property.');
@@ -48,6 +50,10 @@ final class SiteReleasePlanner
                 || !in_array($item['type'], ['page', 'service', 'staff', 'article'], true)
                 || !preg_match('/\A[a-z]{2,3}(?:-[A-Z]{2})?\z/D', $item['locale'])) {
                 $this->invalid('invalid_snapshot', 'Unsupported item type, contract or locale.');
+            }
+            if (isset($item['template_id'])) {
+                if ($snapshot['schema_version']!==2) $this->invalid('invalid_snapshot','Template binding requires an approved theme.');
+                ThemePackage::id($item['template_id']);
             }
             $id = SiteRoutePolicy::identifier($item['id']);
             $revision = SiteRoutePolicy::identifier($item['revision_id']);
@@ -147,7 +153,7 @@ final class SiteReleasePlanner
             $redirects[$source] = ['status' => 301, 'location' => $destination];
         }
         ksort($redirects, SORT_STRING);
-        return ['items' => $items, 'redirects' => $redirects, 'navigation' => $navigation, 'origin' => $origin, 'site_title' => $siteTitle];
+        return ['items' => $items, 'redirects' => $redirects, 'navigation' => $navigation, 'origin' => $origin, 'site_title' => $siteTitle, 'theme' => $snapshot['theme']??null];
     }
 
     /**
@@ -170,6 +176,13 @@ final class SiteReleasePlanner
     public function build(array $snapshot, array $media, string $trustedThemeCss): array
     {
         $plan = $this->validate($snapshot);
+        $themeMeta = [];
+        if ($plan['theme'] !== null) {
+            $layout = new ThemeRenderer($this->renderer);
+            $plan['theme'] = $layout->validateTheme($plan['theme'],$media);
+            if ($trustedThemeCss !== ThemePackage::stylesheet($plan['theme'])) $this->invalid('invalid_theme','Stylesheet differs from frozen theme bytes.');
+            $themeMeta = ['theme'=>$layout->metadata($plan['theme'],$plan['items'])];
+        }
         $artifacts = [];
         $routes = [];
         $itemMap = [];
@@ -215,7 +228,7 @@ final class SiteReleasePlanner
             'items' => $itemMap, 'routes' => $routes, 'redirects' => $plan['redirects'],
             'fallback' => ['path' => '/404', 'status' => 404, 'artifact' => '404.html'],
             'artifacts' => $artifacts,
-        ];
+        ] + $themeMeta;
     }
 
     private function render(array $plan, string $path, array $media, string $trustedThemeCss): string
@@ -226,6 +239,10 @@ final class SiteReleasePlanner
             $plan['origin'], $plan['site_title'], $path, $item['locale'],
             $seo['canonical_path'], $seo['description'], $seo['noindex'], $plan['navigation'],
         );
+        if ($plan['theme'] !== null) {
+            if ($trustedThemeCss !== ThemePackage::stylesheet($plan['theme'])) $this->invalid('invalid_theme','Stylesheet differs from frozen theme bytes.');
+            return (new ThemeRenderer($this->renderer))->renderPage($plan['theme'],$item,$media,$context);
+        }
         return $this->renderer->renderPage($seo['title'], $item['body'], $media, $trustedThemeCss, $context);
     }
 

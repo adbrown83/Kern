@@ -61,7 +61,7 @@ final class BlockRenderer
      *
      * @return array{fragment:string,html:string,stylesheet_path:string}
      */
-    public function renderDocument(string $title, string $canonicalBody, array $approvedMediaMap, string $trustedThemeCss, ?SitePageContext $site = null): array
+    public function renderDocument(string $title, string $canonicalBody, array $approvedMediaMap, string $trustedThemeCss, ?SitePageContext $site = null, ?array $layout = null): array
     {
         $fragment = $this->render($canonicalBody, $approvedMediaMap);
         if (!preg_match('//u', $title) || strlen($title) > 250 || preg_match('/[\x00-\x1F\x7F]/', $title)) {
@@ -96,10 +96,17 @@ final class BlockRenderer
             $header .= "</header>\n";
             $mainAttributes = 'id="kern-content" class="kern-content" tabindex="-1"';
         }
+        $footer = '';
+        if ($layout !== null && $site !== null) {
+            // Only ThemeRenderer's validated, server-generated fragments may reach this internal boundary.
+            $header = '<a href="#kern-content">Skip to content</a>'.$layout['header_html'];
+            $fragment = $layout['before_html'].$fragment.$layout['after_html'];
+            $footer = $layout['footer_html'];
+        }
         $html = "<!doctype html>\n<html lang=\"".$lang."\">\n<head>\n<meta charset=\"utf-8\">\n"
             ."<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>".$safeTitle."</title>\n"
             .$metadata."<link rel=\"stylesheet\" href=\"".$stylesheet."\">\n</head>\n"
-            ."<body>".$header."<main ".$mainAttributes.">\n".$fragment."</main></body>\n</html>\n";
+            ."<body>".$header."<main ".$mainAttributes.">\n".$fragment."</main>".$footer."</body>\n</html>\n";
         return ['fragment' => $fragment, 'html' => $html, 'stylesheet_path' => $stylesheet];
     }
 
