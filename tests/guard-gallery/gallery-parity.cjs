@@ -3,6 +3,8 @@
 // selected public revision. No mocks, DOM style overrides, forced events,
 // or preview substituted for the editor iframe.
 const assert=require('node:assert/strict');
+const {createHash}=require('node:crypto');
+const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const {matchViewport,assertFrozenStyles,verifyProtected}=require('../guard-phase2b/canvas-parity.cjs');
 const galleryStyles=['display','flexDirection','flexWrap','alignItems','justifyContent','gap','columnGap','rowGap','gridTemplateColumns','gridAutoRows','maxWidth'];
 const childStyles=['display','flexGrow','flexShrink','flexBasis','alignSelf','maxWidth'];
@@ -38,6 +40,15 @@ async function compareGallery({editorPage,publicPage,visitorContext,pub,context,
   await frame.locator('header[data-kern-protected]').waitFor({timeout:60000});
   await publicPage.locator('header.kern-site-header').waitFor({timeout:60000});
   await assertFrozenStyles(context,publicPage,visitorContext,pub);await verifyProtected(editorPage);
+  const record=context.block_styles?.gallery;
+  assert(record&&record.version===1&&/^[a-f0-9]{64}$/.test(record.sha256)&&record.path===`/assets/kern-gallery-${record.sha256}.css`&&sha(Buffer.from(record.bytes))===record.sha256,'verified exact Gallery stylesheet in actual selected context');
+  const cssLink=publicPage.locator(`link[rel=stylesheet][href="${record.path}"]`);
+  assert.equal(await cssLink.count(),1,'exact separate selected public Gallery stylesheet link');
+  assert(await publicPage.locator('link[rel=stylesheet]').evaluateAll((els,p)=>els.findIndex(e=>e.getAttribute('href')===p)<els.findIndex(e=>e.getAttribute('href')?.startsWith('/assets/theme-')),record.path),'Gallery stylesheet precedes approved theme');
+  const cssResponse=await visitorContext.request.get(pub+record.path,{maxRedirects:0});
+  assert.equal(cssResponse.status(),200);assert.equal(sha(await cssResponse.body()),record.sha256);
+  assert(await frame.locator('style').evaluateAll((els,css)=>els.some(el=>el.textContent.includes(css)),record.bytes),'actual native iframe contains same exact approved Gallery CSS bytes');
+  onPass('actual selected Gallery stylesheet context/public/native exact hash and precedence',true);
   const aLoc=frame.locator('main.kern-content .wp-block-gallery'),bLoc=publicPage.locator('main.kern-content .wp-block-gallery');
   assert.equal(await aLoc.count(),1);assert.equal(await bLoc.count(),1);
   const receipts=[];
