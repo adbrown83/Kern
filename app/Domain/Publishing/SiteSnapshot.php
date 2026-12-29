@@ -39,6 +39,17 @@ final class SiteSnapshot
 
     public function build(array $chosen,?array $theme=null): array
     {
+        return $this->buildSnapshot($chosen,$theme,true);
+    }
+
+    /** Authorized private preview may precede a site's first complete release. */
+    public function buildPreview(array $chosen,?array $theme=null): array
+    {
+        return $this->buildSnapshot($chosen,$theme,false);
+    }
+
+    private function buildSnapshot(array $chosen,?array $theme,bool $completeSite): array
+    {
         if (count($chosen)>100) $this->invalid('selection','Site release exceeds the prototype item limit.');
         ksort($chosen);
         $items=[]; $byPath=[]; $byId=[]; $bytes=0;
@@ -65,7 +76,7 @@ final class SiteSnapshot
             }
             $items[]=$record;
         }
-        if (!isset($byPath['/'],$byPath['/404'])) $this->invalid('selection','Site publication requires an explicit homepage and 404 fallback.');
+        if ($completeSite&&!isset($byPath['/'],$byPath['/404'])) $this->invalid('selection','Site publication requires an explicit homepage and 404 fallback.');
         foreach ($items as $item) {
             $canonical=$item['seo']['canonical_path']??null;
             if ($canonical!==null && (!isset($byPath[$canonical])||$canonical==='/404')) $this->invalid('selection','Canonical SEO path must refer to an included public route.');

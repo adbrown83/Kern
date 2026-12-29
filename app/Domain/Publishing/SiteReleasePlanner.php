@@ -18,6 +18,18 @@ final class SiteReleasePlanner
      */
     public function validate(array $snapshot): array
     {
+        return $this->validateSnapshot($snapshot,true);
+    }
+
+    /** Private preview/context uses the same strict grammar without requiring
+     * a not-yet-authored homepage or fallback. Static build never calls this. */
+    public function validatePreview(array $snapshot): array
+    {
+        return $this->validateSnapshot($snapshot,false);
+    }
+
+    private function validateSnapshot(array $snapshot,bool $completeSite): array
+    {
         $this->onlyKeys($snapshot, ['schema_version', 'origin', 'site_title', 'items', 'navigation', 'redirects','theme','media'], 'invalid_snapshot');
         if (!in_array($snapshot['schema_version'] ?? null,[1,2,3],true)
             || (($snapshot['schema_version']>=2)!==isset($snapshot['theme']))
@@ -28,7 +40,7 @@ final class SiteReleasePlanner
             || !is_array($snapshot['items'] ?? null) || !array_is_list($snapshot['items'])
             || !is_array($snapshot['navigation'] ?? null) || !array_is_list($snapshot['navigation'])
             || !is_array($snapshot['redirects'] ?? null) || !array_is_list($snapshot['redirects'])
-            || count($snapshot['items']) < 2 || count($snapshot['items']) > 100
+            || count($snapshot['items']) < ($completeSite?2:1) || count($snapshot['items']) > 100
             || count($snapshot['navigation']) > 30 || count($snapshot['redirects']) > 200) {
             $this->invalid('invalid_snapshot', 'Invalid Phase 2 site snapshot or snapshot limit.');
         }
@@ -111,7 +123,7 @@ final class SiteReleasePlanner
             ];
             $items[$path] = $item;
         }
-        if (!isset($items['/'], $items['/404']) || $items['/']['type'] !== 'page') {
+        if (($completeSite&&!isset($items['/'], $items['/404'])) || (isset($items['/'])&&$items['/']['type'] !== 'page')) {
             $this->invalid('missing_required_route', 'Snapshot must include homepage and reserved fallback page.');
         }
         ksort($items, SORT_STRING);
@@ -169,7 +181,7 @@ final class SiteReleasePlanner
      */
     public function preview(array $snapshot, string $path, array $media, string $trustedThemeCss): string
     {
-        $plan = $this->validate($snapshot);
+        $plan = $this->validatePreview($snapshot);
         $media=$this->resolveMedia($plan,$media);
         SiteRoutePolicy::path($path, true);
         if (!isset($plan['items'][$path])) {

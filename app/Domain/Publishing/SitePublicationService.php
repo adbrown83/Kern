@@ -154,7 +154,7 @@ final class SitePublicationService
             $active=$this->reconcile($this->store());
             $theme=$this->activePackage($active)??app(ThemeRepository::class)->package(ThemeRepository::BASE_VERSION);
             [$snapshot,$path]=$this->previewSnapshot($active,$pageId,$revisionId,$theme);
-            $plan=(new SiteReleasePlanner($this->renderer))->validate($snapshot);
+            $plan=(new SiteReleasePlanner($this->renderer))->validatePreview($snapshot);
             $item=$plan['items'][$path]; $seo=$item['seo'];
             $context=new SitePageContext($plan['origin'],$plan['site_title'],$path,$item['locale'],$seo['canonical_path'],$seo['description'],$seo['noindex'],$plan['navigation']);
             $renderer=new ThemeRenderer($this->renderer);
@@ -231,7 +231,7 @@ final class SitePublicationService
             foreach ($required as $row) $map[$row->id]=$row->draft_revision_id;
         }
         $map[$pageId]=$revisionId;
-        return [$this->snapshots->build($map,$theme),$revision->path];
+        return [$this->snapshots->buildPreview($map,$theme),$revision->path];
     }
 
     private function activePackage(?array $manifest): ?array
