@@ -13,7 +13,7 @@ def mutate_once(body, old, new):
 
 
 def main():
-    p=argparse.ArgumentParser(); p.add_argument('--expanded',required=True,type=Path); p.add_argument('--columns',required=True,type=Path); p.add_argument('--empty',required=True,type=Path); p.add_argument('--out',type=Path,default=Path(__file__).parent/'fixtures'/'expanded'); a=p.parse_args()
+    p=argparse.ArgumentParser(); p.add_argument('--expanded',required=True,type=Path); p.add_argument('--columns',required=True,type=Path); p.add_argument('--empty',required=True,type=Path); p.add_argument('--edited',type=Path); p.add_argument('--out',type=Path,default=Path(__file__).parent/'fixtures'/'expanded'); a=p.parse_args()
     b=a.expanded.read_bytes(); c=a.columns.read_bytes(); e=a.empty.read_bytes(); body=b.decode(); cols=c.decode(); empty=e.decode()
     types=sorted(set(re.findall(r'<!-- wp:([a-z][a-z-]+)', body)))
     assert types==sorted(['group','heading','paragraph','list','list-item','buttons','button','columns','column','image','quote','separator','spacer']), types
@@ -62,7 +62,11 @@ def main():
     cases['standalone-column']=(body,'<!-- /wp:spacer --></div>','<!-- /wp:spacer -->\n<!-- wp:column -->\n<div class="wp-block-column"><!-- wp:paragraph -->\n<p>Guard column</p>\n<!-- /wp:paragraph --></div>\n<!-- /wp:column --></div>','column must have columns parent')
     a.out.mkdir(parents=True,exist_ok=True); (a.out/'reject').mkdir(exist_ok=True)
     manifest={'version':1, 'origin':'Actual pinned Gutenberg serialize() outputs provided by Quill; exact bytes, no synthetic positive hand markup.', 'positive':[], 'reject':[], 'canonical_recovery':None}
-    for name,source,note in [('all-blocks.html',b,'13 registered types; group/list nesting, local buttons, quote/cite, columns, separator/spacer'),('columns-50.html',c,'Actual explicit 50% column width variant'),('empty-paragraph.html',e,'Actual empty paragraph serialization')]:
+    positives=[('all-blocks.html',b,'13 registered types; group/list nesting, local buttons, quote/cite, columns, separator/spacer'),('columns-50.html',c,'Actual explicit 50% column width variant'),('empty-paragraph.html',e,'Actual empty paragraph serialization')]
+    if a.edited:
+        edited=a.edited.read_bytes();assert b'First item Quill edit!' in edited and b'Inserted item' in edited and b'Explore services now' in edited
+        positives.append(('edited-blocks.html',edited,'Actual browser edited nested list, button, quote and clipboard result from Quill'))
+    for name,source,note in positives:
         (a.out/name).write_bytes(source);manifest['positive'].append({'path':name,'sha256':sha(source),'bytes':len(source),'description':note})
     recovery=b' \n'+b+b'\n '
     (a.out/'noncanonical-whitespace.html').write_bytes(recovery);manifest['canonical_recovery']={'path':'noncanonical-whitespace.html','sha256':sha(recovery),'expected':'Reject at API OR explicit supported recovery with original immutable bytes, no silent data loss. Do not mark canonical parity proven solely by safe renderer.'}

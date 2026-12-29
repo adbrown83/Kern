@@ -19,6 +19,12 @@
       "sha256": "2f59bce9d7bb9687def305689da57e9d2f65a70e06657df5b60b37075342482c",
       "bytes": 52,
       "description": "Actual empty paragraph serialization"
+    },
+    {
+      "path": "edited-blocks.html",
+      "sha256": "528ca3e0b28e4f9a0530849f4fc4006e19509dd7df162d932518d8f15ecbe95c",
+      "bytes": 2227,
+      "description": "Actual browser edited nested list, button, quote and clipboard result from Quill"
     }
   ],
   "reject": [

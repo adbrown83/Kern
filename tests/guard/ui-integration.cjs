@@ -32,8 +32,7 @@ const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
   assert(publicPath.startsWith('/')&&!publicPath.startsWith('//'));
   const publicUrl=publicOrigin+publicPath;
   assert(env.GUARD_EDITOR_PASSWORD&&env.GUARD_PUBLISHER_PASSWORD,'Use only runtime fixture passwords');
-  const {chromium}=require('playwright');
-  const browser=await chromium.launch({headless:true,...(env.GUARD_CHROMIUM_PATH?{executablePath:env.GUARD_CHROMIUM_PATH}:{})});
+  const {launchBrowser}=require('../browser-tools/launch.cjs');const browser=await launchBrowser();
   const contexts=[];const errors=[];const forbidden=[];const badBlocks=[];
   async function ctx(){
     const c=await browser.newContext({viewport:{width:1100,height:800}});contexts.push(c);

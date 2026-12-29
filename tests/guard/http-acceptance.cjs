@@ -55,8 +55,7 @@ async function main(){
   const canonical=fs.readFileSync(path.join(fixtureRoot,manifest.canonical.path),'utf8');
   assert.equal(digest(Buffer.from(canonical)),manifest.canonical.sha256,'fixture SHA mismatch');
   assert(canonical.includes(heading)&&canonical.includes(paragraph),'not actual agreed fixture');
-  const { chromium }=require('playwright');
-  const browser=await chromium.launch({headless:true, ...(opts.GUARD_CHROMIUM_PATH?{executablePath:opts.GUARD_CHROMIUM_PATH}:{})});
+  const {launchBrowser}=require('../browser-tools/launch.cjs');const browser=await launchBrowser();
   const jsonHeaders={accept:'application/json'};
   const reqOpts={headers:jsonHeaders,failOnStatusCode:false,maxRedirects:0};
   const contexts=[];
