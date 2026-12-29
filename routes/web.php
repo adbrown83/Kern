@@ -8,6 +8,7 @@ use App\Http\Controllers\KernSitePublicationController;
 use App\Http\Controllers\KernPublicationController;
 use App\Http\Controllers\KernSessionController;
 use App\Http\Controllers\KernMediaController;
+use App\Http\Controllers\KernUserController;
 use App\Http\Middleware\NoStore;
 use Illuminate\Support\Facades\Route;
 
@@ -17,6 +18,14 @@ Route::middleware(NoStore::class)->group(function (): void {
     Route::middleware('auth')->group(function (): void {
         Route::post('/logout', [KernSessionController::class, 'logout'])->name('logout');
         Route::get('/admin', fn () => view('kern.admin'))->name('kern.admin');
+        Route::get('/admin/users', function () {
+            \Illuminate\Support\Facades\Gate::authorize('kern.manage-users');
+            return view('kern.admin',['usersDirectory'=>true]);
+        });
+        Route::prefix('/api/v1/users')->group(function (): void {
+            Route::get('/',[KernUserController::class,'index']);
+            Route::post('/',[KernUserController::class,'create']);
+        });
         Route::get('/admin/media',function () {
             \Illuminate\Support\Facades\Gate::authorize('kern.view-media');
             return view('kern.admin',['mediaDirectory'=>true]);
