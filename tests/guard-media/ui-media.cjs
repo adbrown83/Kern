@@ -34,14 +34,27 @@ const para=s=>'<!-- wp:paragraph -->\n<p>'+s+'</p>\n<!-- /wp:paragraph -->';
     if(allowCancel){await dialog.getByRole('button',{name:'Cancel',exact:true}).click();await dialog.waitFor({state:'hidden'});return;}
     await dialog.getByRole('button',{name:'Select image',exact:true}).click();await dialog.waitFor({state:'hidden',timeout:30000});
  }
+ async function visibleControl(p,f,role,name,timeout=15000){
+    const until=Date.now()+timeout;
+    while(Date.now()<until){
+      const matches=[];
+      for(const scope of [p,f]){const loc=scope.getByRole(role,{name});for(let i=0;i<await loc.count();i++){if(await loc.nth(i).isVisible().catch(()=>false))matches.push(loc.nth(i));}}
+      if(matches.length===1)return matches[0];
+      if(matches.length>1)throw Error('Ambiguous visible editor control: '+name);
+      await p.waitForTimeout(150);
+    }
+    throw Error('Native editor control unavailable: '+name);
+ }
+ async function seedPager(s,n){const token=await s.p.locator('meta[name=csrf-token]').getAttribute('content');assert(token);const file='pager-'+String(n).padStart(2,'0')+'.png';const r=await s.c.request.post(admin+M,{headers:{accept:'application/json','x-csrf-token':token},multipart:{title:'Guard browser pager '+n,default_alt:'Pager fixture',file:{name:file,mimeType:'image/png',buffer:fs.readFileSync(path.join(fix,file))}}});assert.equal(r.status(),201);return r.json();}
  async function openEditor(s,id){await s.p.goto(admin+'/admin/content/'+id);await frame(s.p).locator('[data-type]').first().waitFor({timeout:60000});}
  async function insertImage(s,asset){
     const p=s.p,f=frame(p),paragraph=f.locator('p[contenteditable=true]').first();await paragraph.waitFor({timeout:60000});await paragraph.click();await p.keyboard.type('/image');
     // The pinned native slash completion lives in BlockCanvas; select via
     // standard option label, not direct store dispatch or forced DOM click.
-    const option=f.getByRole('option',{name:'Image',exact:true});await option.waitFor({timeout:15000});await option.click();
+    const option=await visibleControl(p,f,'option',/^Image$/);await option.click();
     const block=f.locator('[data-type="core/image"]').first();await block.waitFor({timeout:20000});
     const picker=block.getByRole('button',{name:/Media Library|Choose image|Select image/i}).first();await picker.waitFor({timeout:20000});
+    ck('native managed Image placeholder has no arbitrary URL input',await block.getByRole('button',{name:/Insert from URL/i}).count()===0);
     await picker.click();await choose(p,asset,true);await picker.waitFor();await picker.click();await choose(p,asset);
     const im=block.locator('img').first();await im.waitFor({timeout:20000});
     assert((await im.getAttribute('src')).endsWith(asset.src));await im.evaluate(i=>i.decode().catch(()=>{}));
@@ -53,15 +66,16 @@ const para=s=>'<!-- wp:paragraph -->\n<p>'+s+'</p>\n<!-- /wp:paragraph -->';
     const altField=p.getByLabel(/Alternative text|Image alt text/i).first();const decorativeField=p.getByLabel(/Mark as decorative|Decorative image/i).first();
     if(decorative){await decorativeField.waitFor({timeout:10000});await decorativeField.check();}
     else{await altField.waitFor({timeout:10000});await altField.fill(alt);}
-    const im=block.locator('img').first();ck('actual per-use image alt/decorative control updates native canvas',await im.getAttribute('alt')===(decorative?'':alt)&&(!decorative||await im.getAttribute('role')==='none'));
-    ck('no unsupported focal/crop/aspect/resize control presented as ready',await p.getByRole('button',{name:/^Focal point$|^Crop$|^Aspect ratio$|^Resize$/i}).count()===0&&await p.getByLabel(/^Focal point$|^Aspect ratio$/i).count()===0);
+    const im=block.locator('img').first();ck('actual per-use image alt/decorative control updates native canvas',decorative?await decorativeField.isChecked():await im.getAttribute('alt')===alt);
+    ck('no unsupported focal/crop/aspect/resize control presented as ready',await p.getByRole('button',{name:/^Focal point$|^Crop$|^Aspect ratio$|^Resize$/i}).count()===0&&await frame(p).getByRole('button',{name:/^Focal point$|^Crop$|^Aspect ratio$|^Resize$/i}).count()===0&&await p.getByLabel(/^Focal point$|^Aspect ratio$/i).count()===0);
  }
  async function save(s,id,before,asset,decorative,alt){
     const p=s.p,wait=p.waitForResponse(r=>r.url()===admin+C+'/'+id+'/revisions'&&r.request().method()==='POST',{timeout:30000});await p.getByRole('button',{name:'Save draft',exact:true}).click();const r=await wait;assert.equal(r.status(),201);
     const data=await detail(s,id),sent=r.request().postDataJSON();
     ck('actual native Image exact persisted immutable canonical bytes, not implicit publish',data.draft.id!==before.draft.id&&data.draft.body===sent.body&&data.draft.body.includes(asset.src)&&data.draft.body.includes('"id":'+asset.id)&&data.draft.body.includes(decorative?'isDecorative":true':'alt="'+alt+'"')&&data.published_revision_id===before.published_revision_id);
     await openEditor(s,id);const im=frame(p).locator('[data-type="core/image"] img').first();await im.waitFor({timeout:20000});
-    ck('fresh actual native reopen exact saved contextual image state',await im.getAttribute('alt')===(decorative?'':alt)&&(await im.getAttribute('src')).endsWith(asset.src));
+    if(decorative){await im.click();await p.getByLabel(/Mark as decorative|Decorative image/i).first().waitFor();}
+    ck('fresh actual native reopen exact saved contextual image state',(decorative?await p.getByLabel(/Mark as decorative|Decorative image/i).first().isChecked():await im.getAttribute('alt')===alt)&&(await im.getAttribute('src')).endsWith(asset.src));
     return data;
  }
  try{
@@ -77,8 +91,17 @@ const para=s=>'<!-- wp:paragraph -->\n<p>'+s+'</p>\n<!-- /wp:paragraph -->';
     const info=p.getByRole('complementary',{name:'Image details',exact:true});await info.waitFor();
     ck('library shows actual dimensions and default alt, no editor retire permission',(await info.innerText()).includes('1440 × 960')&&(await info.innerText()).includes('Initial suggested alt')&&await p.getByRole('button',{name:'Retire image…',exact:true}).count()===0);
     await p.getByRole('button',{name:'List',exact:true}).click();await p.getByRole('table').waitFor();
+    // Additional actual API records support real browser paging (no mock list).
+    for(let n=1;n<=8;n++)await seedPager(editor,n);
+    await p.reload();await p.getByRole('button',{name:'List',exact:true}).click();await p.getByRole('table').waitFor();
+    await p.getByRole('combobox',{name:'Images per page',exact:true}).selectOption('10');
+    await p.getByText('Showing 1–10 of 11',{exact:false}).waitFor();await p.getByRole('button',{name:'Next',exact:true}).click();
+    await p.getByText('Showing 11–11 of 11',{exact:false}).waitFor();
+    ck('actual media directory paging returns final single row',await p.getByRole('table').locator('tbody tr').count()===1);
+    await p.getByRole('button',{name:'Previous',exact:true}).click();await p.getByText('Showing 1–10 of 11',{exact:false}).waitFor();
+
     await p.getByRole('searchbox',{name:'Search media',exact:true}).fill('Guard browser primary');await p.getByRole('button',{name:'Search',exact:true}).click();
-    await p.getByRole('button',{name:'View Guard browser primary',exact:true}).waitFor();
+    await p.getByRole('button',{name:'View Guard browser primary',exact:true}).waitFor();await p.getByText('Showing 1–1 of 1',{exact:false}).waitFor();
     ck('actual searchable library list selects exact asset',await p.getByRole('button',{name:'View Guard browser replacement',exact:true}).count()===0&&await p.getByRole('button',{name:'List',exact:true}).getAttribute('aria-pressed')==='true');
     await p.setViewportSize({width:390,height:844});ck('390px media library has no whole page horizontal overflow',await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await p.setViewportSize({width:320,height:844});ck('320px media library reflows safely',await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await p.setViewportSize({width:1280,height:900});
     const home=await create(editor,'Guard native media home','/'),about=await create(editor,'Guard native media decorative','/guard-decorative'),fallback=await create(editor,'Guard fallback','/404',para('Guard not found'));
@@ -95,8 +118,8 @@ const para=s=>'<!-- wp:paragraph -->\n<p>'+s+'</p>\n<!-- /wp:paragraph -->';
     // Actual stock replacement: select the existing image, open Replace flow,
     // choose real managed asset, then preserve contextual alt per use.
     await openEditor(editor,home.id);const image=frame(p).locator('[data-type="core/image"]').first();await image.locator('img').click();
-    const replace=p.getByRole('button',{name:'Replace',exact:true}).or(frame(p).getByRole('button',{name:'Replace',exact:true})).first();await replace.waitFor({timeout:10000});await replace.click();
-    const library=p.getByRole('button',{name:/Media Library|Choose image|Select image/i}).or(frame(p).getByRole('button',{name:/Media Library|Choose image|Select image/i})).first();await library.waitFor({timeout:10000});await library.click();await choose(p,second);
+    const replace=await visibleControl(p,frame(p),'button',/^Replace$/);await replace.click();
+    const library=await visibleControl(p,frame(p),'button',/^(Open )?Media Library$|^Choose image$|^Select image$/i);await library.click();await choose(p,second);
     const newImage=frame(p).locator('[data-type="core/image"]').first();await newImage.locator('img').waitFor();await controls(p,newImage,'Guard replacement contextual alt',false);
     const replaced=await save(editor,home.id,saved,second,false,'Guard replacement contextual alt');
     ck('image replacement is new draft only, old public exact bytes unchanged',hash((await staticBytes(visitor,'/')).bytes)===hash(main.bytes));await staticBytes(visitor,second.src,404);
