@@ -504,7 +504,7 @@ final class BlockRenderer
 
     private function imageMarkup(array $attrs, string $html): array
     {
-        $this->onlyKeys($attrs, ['sizeSlug', 'linkDestination', 'id','isDecorative']);
+        $this->onlyKeys($attrs, ['sizeSlug', 'linkDestination', 'id','isDecorative','width','height','aspectRatio','scale','focalPoint']);
         if (array_key_exists('isDecorative',$attrs)&&$attrs['isDecorative']!==true) $this->invalid('invalid_attributes','Decorative marker must be explicitly true when present.');
         $decorative=($attrs['isDecorative']??false)===true;
         if (array_key_exists('sizeSlug', $attrs) && $attrs['sizeSlug'] !== 'full') {
@@ -517,14 +517,15 @@ final class BlockRenderer
             $this->invalid('invalid_attributes', 'Invalid media identifier.');
         }
         $attributeGrammar = '(?:[ \t\r\n]+[a-zA-Z][a-zA-Z0-9_-]*="[^"]*")*';
-        if (!preg_match('/\A\s*<figure('.$attributeGrammar.')>\s*<img('.$attributeGrammar.')[ \t\r\n]*\/?>\s*<\/figure>\s*\z/sD', $html, $m)) {
+        if (!preg_match('/\A\s*<figure('.$attributeGrammar.')>\s*<img('.$attributeGrammar.')[ \t\r\n]*\/?>\s*(?:<figcaption class="wp-element-caption">(.*?)<\/figcaption>\s*)?<\/figure>\s*\z/sD', $html, $m)) {
             $this->invalid('invalid_markup', 'Unexpected image or figure markup.');
         }
         $figure = $this->readAttributes($m[1]);
         $img = $this->readAttributes($m[2]);
         $this->onlyKeys($figure, ['class']);
-        $this->onlyKeys($img, ['src', 'alt', 'class','role']);
-        $expectedClass = isset($attrs['sizeSlug']) ? 'wp-block-image size-full' : 'wp-block-image';
+        $this->onlyKeys($img, ['src', 'alt', 'class','role','style']);
+        $controls=$this->imageControls($attrs);
+        $expectedClass = (isset($attrs['sizeSlug']) ? 'wp-block-image size-full' : 'wp-block-image').($controls['resized']?' is-resized':'');
         if (($figure['class'] ?? null) !== $expectedClass) {
             $this->invalid('invalid_markup', 'Unexpected image class.');
         }
@@ -532,6 +533,15 @@ final class BlockRenderer
             $this->invalid('invalid_markup', 'Image requires src and contextual alt text.');
         }
         $src = $img['src'];
+        $caption=null;
+        if (array_key_exists(3,$m)) {
+            if ($decorative||strlen($m[3])>2000) $this->invalid('invalid_markup','Decorative images cannot include a caption, and captions are bounded.');
+            $caption=$this->renderRichText($m[3]);
+            if (!$this->hasText($caption)) $this->invalid('invalid_markup','Caption must contain meaningful text or be omitted.');
+        }
+        if (($controls['style']!==''&&($img['style']??null)!==$controls['style'])
+            ||($controls['style']===''&&array_key_exists('style',$img))) $this->invalid('invalid_markup','Image styles must exactly match approved native dimensions and crop attributes.');
+        if (($controls['style']!==''||$controls['focal']||$caption!==null)&&!str_starts_with($src,'/media/')) $this->invalid('invalid_attributes','Per-use image controls require a registered media asset.');
         // Deny even unapproved same-origin paths. For this PoC, map contains
         // only an immutable synthetic file. No query, fragment, encoded path,
         // network URL, data URI, traversal, slash ambiguity or credentials.
@@ -558,7 +568,42 @@ final class BlockRenderer
         if ($id !== null && ($img['class'] ?? null) !== 'wp-image-'.$id) {
             $this->invalid('invalid_markup', 'Image-specific class must match the ID.');
         }
-        return ['path'=>$src,'id'=>$id,'alt'=>$img['alt'],'class'=>$expectedClass,'decorative'=>$decorative];
+        return ['path'=>$src,'id'=>$id,'alt'=>$img['alt'],'class'=>$expectedClass,'decorative'=>$decorative,'style'=>$controls['style'],'width_px'=>$controls['width_px'],'caption'=>$caption];
+    }
+
+    /** Reconstruct the exact pinned stock style serialization from finite structured values.
+     * This is not a general CSS parser, and never emits an editor-provided CSS string.
+     */
+    private function imageControls(array $attrs): array
+    {
+        $style=[];$widthPx=null;
+        if (array_key_exists('aspectRatio',$attrs)) {
+            if (!in_array($attrs['aspectRatio'],['auto','1','4/3','3/2','16/9','2/3','3/4','9/16'],true)) $this->invalid('invalid_attributes','Only approved native aspect presets are supported.');
+            $style[]='aspect-ratio:'.$attrs['aspectRatio'];
+        }
+        if (array_key_exists('scale',$attrs)) {
+            if (!in_array($attrs['scale'],['cover','contain'],true)) $this->invalid('invalid_attributes','Image fit must be cover or contain.');
+            $style[]='object-fit:'.$attrs['scale'];
+        }
+        $focal=array_key_exists('focalPoint',$attrs);
+        if ($focal) {
+            $point=$attrs['focalPoint'];
+            if (!is_array($point)||count($point)!==2||!array_key_exists('x',$point)||!array_key_exists('y',$point)) $this->invalid('invalid_attributes','Focal point requires exactly two normalized coordinates.');
+            foreach (['x','y'] as $axis) if ((!is_int($point[$axis])&&!is_float($point[$axis]))||!is_finite((float)$point[$axis])||$point[$axis]<0||$point[$axis]>1) $this->invalid('invalid_attributes','Focal coordinates must be finite numbers between zero and one.');
+            // Native stores the focal point even when fit is reset; its style is
+            // dormant until the explicit cover/contain scale is selected again.
+            if (isset($attrs['scale'])) $style[]='object-position:'.(int)floor($point['x']*100+0.5).'% '.(int)floor($point['y']*100+0.5).'%';
+        }
+        $resized=array_key_exists('width',$attrs)||array_key_exists('height',$attrs);
+        foreach (['width','height'] as $dimension) {
+            if (!array_key_exists($dimension,$attrs)) continue;
+            $value=$attrs[$dimension];
+            if (!is_string($value)||($value!=='auto'&&(!preg_match('/\A[1-9][0-9]{0,3}px\z/D',$value)||(int)$value>4096))) $this->invalid('invalid_attributes','Image dimensions must be auto or an integer pixel value between 1 and 4096.');
+            if ($dimension==='width'&&$value!=='auto') $widthPx=(int)$value;
+            $style[]=$dimension.':'.$value;
+        }
+        if ($resized&&!array_key_exists('height',$attrs)) $style[]='height:auto';
+        return ['style'=>implode(';',$style),'resized'=>$resized,'focal'=>$focal,'width_px'=>$widthPx];
     }
 
     private function renderImage(array $attrs,string $html,array $media): string
@@ -583,7 +628,8 @@ final class BlockRenderer
             if ($sources!==[]) {
                 $sources[]=$src.' '.$record['width'].'w';
                 // A conservative viewport hint; per-layout slot tuning is future work.
-                $srcset=' srcset="'.$this->escape(implode(', ',$sources)).'" sizes="(max-width: 1280px) 100vw, 1280px"';
+                $hint=min(1280,$parsed['width_px']??1280);
+                $srcset=' srcset="'.$this->escape(implode(', ',$sources)).'" sizes="(max-width: '.$hint.'px) 100vw, '.$hint.'px"';
             }
         }
         $dimensions = '';
@@ -597,7 +643,9 @@ final class BlockRenderer
             }
         }
         return '<figure class="'.$parsed['class'].'"><img src="'.$this->escape($src).'" alt="'.$this->escape($parsed['alt']).'"'
-            .($id === null ? '' : ' class="wp-image-'.$id.'"').($parsed['decorative']?' role="none"':'').$dimensions.$srcset."></figure>\n";
+            .($id === null ? '' : ' class="wp-image-'.$id.'"').($parsed['decorative']?' role="none"':'')
+            .($parsed['style']!==''?' style="'.$this->escape($parsed['style']).'"':'').$dimensions.$srcset.'>'
+            .($parsed['caption']===null?'':'<figcaption class="wp-element-caption">'.$parsed['caption'].'</figcaption>')."</figure>\n";
     }
 
     /** Parse only the already strictly matched stock double-quoted attributes. */

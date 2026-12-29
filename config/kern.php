@@ -28,5 +28,11 @@ return [
     ],
     // Absolute reviewed local decoder executable; never a request parameter.
     'media_magick_binary' => env('KERN_MAGICK_BINARY','/usr/bin/magick'),
+    // Retain the raw configured value for strict positive integer validation.
+    'media_limits' => [
+        'max_upload_bytes'=>env('KERN_MEDIA_MAX_UPLOAD_BYTES',8388608),
+        'max_dimension'=>env('KERN_MEDIA_MAX_DIMENSION',4096),
+        'max_pixels'=>env('KERN_MEDIA_MAX_PIXELS',16777216),
+    ],
     'release_root' => env('KERN_RELEASE_ROOT', storage_path('app/kern-releases')),
 ];

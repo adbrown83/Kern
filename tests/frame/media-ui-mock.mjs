@@ -24,6 +24,8 @@ function chunk(type,data){const name=Buffer.from(type),length=Buffer.alloc(4),ch
 function png(seed,w=32,h=24){const head=Buffer.alloc(13);head.writeUInt32BE(w);head.writeUInt32BE(h,4);head[8]=8;head[9]=2;const rows=Buffer.alloc((w*3+1)*h);for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=y*(w*3+1)+1+x*3;rows[i]=(seed*29+x*3)%256;rows[i+1]=(seed*71+y*5)%256;rows[i+2]=(seed*13+x+y)%256;}return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',head),chunk('IDAT',deflateSync(rows)),chunk('IEND',Buffer.alloc(0))]);}
 const types=[{type:'page',label:'Page',plural_label:'Pages',path_prefix:'/',active:true,schema_version:1,fields:[]},{type:'article',label:'Article',plural_label:'Articles',path_prefix:'/news',active:true,schema_version:1,fields:[]}];
 const records=new Map(),blobs=new Map();let nextId=1,publisher=true,corruptNext=false,companionFault=null,ambiguousNext=false;
+const defaultLimits={max_upload_bytes:8388608,max_dimension:4096,max_pixels:16777216};
+let configured={...defaultLimits},limitReads=0,uploadPosts=0,malformedLimits=false,malformedListLimits=false,hostLimitNext=false;
 function make(title,alt,bytes){const id=nextId++,digest=sha(bytes),src='/media/'+digest+'/'+digest+'.png';
   const width=bytes.readUInt32BE(16),height=bytes.readUInt32BE(20);
   const renditions=[320,768,1280].filter(w=>w<width).map(w=>{
@@ -43,6 +45,7 @@ const server=createServer(async(req,res)=>{
     if(url.pathname==='/admin/media')return html(res,200,appPage(main,'/build/','<div id="kern-app" data-media-directory="1" data-can-view-media="1"></div>'));
     if(url.pathname==='/picker-test')return html(res,200,appPage(picker,'/build/media-picker-test/','<div id="media-test"></div>'));
     if(url.pathname==='/api/v1/content-types')return json(res,200,{types});
+    if(url.pathname==='/api/v1/media/limits'&&req.method==='GET'){limitReads++;const value=malformedLimits?{...configured,max_upload_bytes:0}:configured;malformedLimits=false;return json(res,200,value);}
     if(url.pathname==='/api/v1/media'&&req.method==='GET'){
       const q=url.searchParams.get('q')?.toLowerCase()??'',status=url.searchParams.get('status')??'active';
       const visible=[...records.values()].filter(r=>(status==='all'||(status==='retired')===r.retired)&&r.title.toLowerCase().includes(q)).sort((a,b)=>b.id-a.id);
@@ -54,9 +57,11 @@ const server=createServer(async(req,res)=>{
           companionFault==='missing'?first.renditions.slice(1):companionFault==='ratio'?first.renditions.map((r,i)=>i===0?{...r,height:r.height+10}:r):[...first.renditions].reverse();
         items[0]=companionFault==='missing-original'?Object.fromEntries(Object.entries(first).filter(([key])=>key!=='original_sha256')):{...first,renditions};companionFault=null;
       }
-      return json(res,200,{items,pagination:{page,per_page,total:visible.length,last_page},capabilities:caps()});
+      const limits=malformedListLimits?{...configured,max_dimension:0}:configured;malformedListLimits=false;
+      return json(res,200,{items,limits,pagination:{page,per_page,total:visible.length,last_page},capabilities:caps()});
     }
     if(url.pathname==='/api/v1/media'&&req.method==='POST'){
+      uploadPosts++;if(hostLimitNext){hostLimitNext=false;res.writeHead(413,{'Content-Type':'text/plain'});res.end('Request too large');return;}
       assert.equal(req.headers['x-csrf-token'],'synthetic-test-only');
       const request=new Request('http://127.0.0.1'+req.url,{method:'POST',headers:req.headers,body:Readable.toWeb(req),duplex:'half'}),data=await request.formData();
       const file=data.get('file'),title=String(data.get('title')),alt=String(data.get('default_alt'));
@@ -126,7 +131,28 @@ try{
     await form.getByLabel('Image title',{exact:true}).fill(title);await form.getByLabel('Default alt text (optional)',{exact:true}).fill(alt);
     await form.getByRole('button',{name:'Upload file',exact:true}).click();return form;
   }
-  let upload=await openUpload('Rejected image',Buffer.from('not a png'));
+  const initialPosts=uploadPosts,initialReads=limitReads;
+  // The displayed list limit may have changed since loading. Check before each POST.
+  configured={max_upload_bytes:64,max_dimension:1024,max_pixels:524288};
+  let upload=await openUpload('Exceeds current deployment cap',png(200));
+  await upload.getByText('Choose an image up to 64 bytes.',{exact:true}).waitFor();
+  await upload.getByText(/64 bytes.*1,024 px.*524,288 total pixels/).waitFor();
+  assert.equal(uploadPosts,initialPosts);assert.equal(limitReads,initialReads+1);
+  await upload.getByRole('button',{name:'Close upload',exact:true}).click();
+  configured={...defaultLimits};malformedLimits=true;
+  upload=await openUpload('Invalid deployment config',png(200));
+  await upload.getByText('Current upload limits could not be verified. No upload was started. Retry after refreshing the library.',{exact:true}).waitFor();
+  assert.equal(uploadPosts,initialPosts);assert.equal(limitReads,initialReads+2);
+  await upload.getByRole('button',{name:'Close upload',exact:true}).click();
+  malformedListLimits=true;await page.getByRole('button',{name:'Search',exact:true}).click();await page.getByRole('heading',{name:'Media unavailable'}).waitFor();
+  await page.getByRole('button',{name:'Retry',exact:true}).click();await page.getByRole('button',{name:'View Image 001',exact:true}).waitFor();
+  hostLimitNext=true;const before413=uploadPosts;
+  upload=await openUpload('Host limit despite configured cap',png(200));
+  await upload.getByText(/HTTP 413.*8 MiB configured cap.*server or proxy upload limit/).waitFor();
+  assert.equal(uploadPosts,before413+1);
+  assert(await upload.getByRole('button',{name:'Upload file',exact:true}).isEnabled());
+  await upload.getByRole('button',{name:'Close upload',exact:true}).click();
+  upload=await openUpload('Rejected image',Buffer.from('not a png'));
   await upload.getByText('Invalid image signature.',{exact:true}).waitFor();
   await upload.getByRole('button',{name:'Close upload',exact:true}).click();
   await openUpload('Unique uploaded image',png(200),'One suggestion');
@@ -160,6 +186,9 @@ try{
   await dialog.getByRole('button',{name:'Select image',exact:true}).click();await page.getByText('Chosen image ID 3: Image 003',{exact:true}).waitFor();await page.waitForFunction(()=>document.activeElement?.textContent==='Open image picker');
   const frame=page.frameLocator('iframe[title="Synthetic editor focus host"]');await frame.getByRole('button',{name:'Choose from canvas',exact:true}).click();await dialog.waitFor();await page.keyboard.press('Escape');
   await page.waitForFunction(()=>document.activeElement?.tagName==='IFRAME'&&document.activeElement.contentDocument?.activeElement?.id==='trigger');
+  await page.getByRole('button',{name:'Open picker from closing menu',exact:true}).click();
+  await dialog.waitFor();await page.keyboard.press('Escape');
+  await page.waitForFunction(()=>document.activeElement?.textContent==='Contextual fallback');
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
-  console.log('PASS media synthetic browser: 125-record paging/search/grid/list, actual multipart XHR success/reject/dedup/uncertain refresh, retirement & role, strict path and exact original/companion DTO rejection, primary-only small image, active-only picker with retired race refusal, exact selection + parent/iframe focus restoration, 390px reflow and details focus/return. Native Gutenberg integration and real media storage/renderer remain independent gate.');
+  console.log('PASS media synthetic browser: 125-record paging/search/grid/list, current configured limits checked before POST and malformed list/direct config rejected, distinct upstream HTTP 413, actual multipart XHR success/reject/dedup/uncertain refresh, retirement & role, strict path and exact original/companion DTO rejection, primary-only small image, active-only picker with retired race refusal, exact selection + parent/iframe focus restoration and connected-hidden trigger fallback, 390px reflow and details focus/return. Native Gutenberg integration and real media storage/renderer remain independent gate.');
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}

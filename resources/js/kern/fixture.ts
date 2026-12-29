@@ -1,5 +1,5 @@
 import {installManagedImageAdapters} from './managedImageEditor';
-import {isManagedImagePath,validImageAlt} from './imageContract';
+import {isManagedImagePath,validImageAlt,validImageCaption,validImagePresentation,imagePresentationKeys} from './imageContract';
 import { registerLayoutBlocks, permittedLayoutBlocks, type LayoutContract } from './layoutBlocks';
 import { createBlock, parse, serialize, setDefaultBlockName, setGroupingBlockName, setUnregisteredTypeHandlerName } from '@wordpress/blocks';
 import { init as initParagraph } from '@wordpress/block-library/build-module/paragraph/index.mjs';
@@ -156,10 +156,9 @@ function blockIssue(block: Block, parent: string|undefined, contract:LayoutContr
     case 'core/heading':
       supported=only(a,['content','level']) && Number.isInteger(a.level??2) && Number(a.level??2)>=1 && Number(a.level??2)<=6 && inline(a.content) && leaf(); break;
     case 'core/image':
-      supported=only(a,['url','alt','caption','sizeSlug','linkDestination','id','isDecorative']) &&
-        ((a.url===fixtureImage&&typeof a.alt==='string'&&(a.isDecorative!==true||a.alt==='')&&(a.id===undefined||(Number.isSafeInteger(a.id)&&Number(a.id)>0)))||
-         (contract.managedMedia===true&&contract.mode==='content'&&isManagedImagePath(a.url)&&Number.isSafeInteger(a.id)&&Number(a.id)>0&&validImageAlt(a.alt,a.isDecorative===true))) &&
-        asHtml(a.caption)==='' && (a.sizeSlug===undefined||a.sizeSlug==='full') &&
+      supported=only(a,['url','alt','caption','sizeSlug','linkDestination','id','isDecorative',...imagePresentationKeys]) &&
+        ((a.url===fixtureImage&&asHtml(a.caption)===''&&imagePresentationKeys.every(key=>a[key]===undefined)&&typeof a.alt==='string'&&(a.isDecorative!==true||a.alt==='')&&(a.id===undefined||(Number.isSafeInteger(a.id)&&Number(a.id)>0)))||
+         (contract.managedMedia===true&&contract.mode==='content'&&isManagedImagePath(a.url)&&Number.isSafeInteger(a.id)&&Number(a.id)>0&&validImageAlt(a.alt,a.isDecorative===true)&&validImageCaption(a.caption,a.isDecorative===true)&&validImagePresentation(a))) && (a.sizeSlug===undefined||a.sizeSlug==='full') &&
         (a.linkDestination===undefined||a.linkDestination==='none') &&
         (a.isDecorative===undefined||typeof a.isDecorative==='boolean') && leaf(); break;
     case 'core/group':
