@@ -46,7 +46,7 @@ final class ThemePackage
         self::id($m['id']??null);
         if (($m['manifest_version']??null)!==1 || ($m['kern_contract_version']??null)!==1
             || !is_string($m['version']??null) || !preg_match('/\A[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}\z/D',$m['version'])) self::fail('Unsupported theme version.');
-        if (($m['assets']??null)!==['theme_json'=>'theme.json','stylesheet'=>'theme.css']) self::fail('Only trusted stylesheet and theme.json assets are enabled in B1.');
+        if (!is_array($m['assets']??null)||count($m['assets'])!==2||($m['assets']['theme_json']??null)!=='theme.json'||($m['assets']['stylesheet']??null)!=='theme.css') self::fail('Only trusted stylesheet and theme.json assets are enabled in B1.');
         if (!is_array($m['sha256']??null)||count($files)>64||count($files)!==count($m['sha256'])) self::fail('Invalid declared source files.');
         $total=0;
         foreach ($files as $path=>$bytes) {
@@ -89,6 +89,7 @@ final class ThemePackage
             }
         }
         if (count($theme['overrides'])>60) self::fail('Too many overrides.');
+        $overrideBytes=0;
         foreach ($theme['overrides'] as $key=>$o) {
             if (!is_array($o)||!isset($entries[$key])||!$entries[$key]['admin_editable']) self::fail('Unknown or noneditable override.');
             self::keys($o,['revision_id','mode','base_theme_version','base_source_sha256','body','contract_version']);
@@ -98,6 +99,8 @@ final class ThemePackage
                 || !is_string($o['base_theme_version']??null)||!preg_match('/\A[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}\z/D',$o['base_theme_version'])
                 ||!is_string($o['base_source_sha256']??null)||!preg_match('/\A[a-f0-9]{64}\z/D',$o['base_source_sha256'])
                 ||!is_string($o['body']??null)||strlen($o['body'])>131072) self::fail('Invalid immutable override.');
+            $overrideBytes+=strlen($o['body']);
+            if ($overrideBytes>1024*1024) self::fail('Aggregate override size limit.');
             $source=$files[$entries[$key]['file']];
             if ($o['mode']==='default' && ($o['base_theme_version']!==$m['version']||$o['base_source_sha256']!==hash('sha256',$source)||$o['body']!==$source)) self::fail('Reset must explicitly select current approved default.');
             if ($o['base_theme_version']===$m['version'] && $o['base_source_sha256']!==hash('sha256',$source)) self::fail('Override base source digest mismatch.');
@@ -172,9 +175,18 @@ final class ThemePackage
         return $raw;
     }
     private static function decode(string $raw): array {
-        try { $v=json_decode($raw,true,32,JSON_THROW_ON_ERROR); } catch(\JsonException) {self::fail('Malformed theme JSON.');}
+        try { $v=json_decode($raw,true,32,JSON_THROW_ON_ERROR); $object=json_decode($raw,false,32,JSON_THROW_ON_ERROR); } catch(\JsonException) {self::fail('Malformed theme JSON.');}
         if (!is_array($v)||array_is_list($v)) self::fail('Theme JSON must be an object.');
+        preg_match_all('/"(?:[^"\\\\]|\\\\.)*"\s*:/s',$raw,$keys);
+        if (count($keys[0])!==self::objectKeys($object)) self::fail('Duplicate or ambiguous JSON keys.');
         return $v;
+    }
+    private static function objectKeys(mixed $value): int {
+        if ($value instanceof \stdClass) {
+            $members=get_object_vars($value);
+            return count($members)+array_sum(array_map(self::objectKeys(...),$members));
+        }
+        return is_array($value)?array_sum(array_map(self::objectKeys(...),$value)):0;
     }
     private static function fail(string $message): never {throw new RenderValidationException('invalid_theme',$message);}
 }

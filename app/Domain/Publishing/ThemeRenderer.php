@@ -58,16 +58,18 @@ final class ThemeRenderer
             }
         }
         foreach ($entries as $key=>$entry) {
-            $budget=0; $this->walk($key,$entries,$media,[],$budget);
+            $budget=0; $bytes=0; $this->walk($key,$entries,$media,[],$budget,$bytes);
         }
     }
 
-    private function walk(string $key,array $entries,array $media,array $stack,int &$budget): void
+    private function walk(string $key,array $entries,array $media,array $stack,int &$budget,int &$bytes): void
     {
         if (in_array($key,$stack,true)||count($stack)>=8||++$budget>self::MAX_EXPANSIONS) $this->fail('Part dependency cycle or expansion limit.');
         $stack[]=$key;
+        $bytes+=strlen($entries[$key]['body']);
+        if ($bytes>524288) $this->fail('Expanded layout exceeds size limit.');
         foreach ($this->tokens($entries[$key]['body'],$media) as $t)
-            if ($t['type']==='slot'&&$t['name']==='part') $this->walk('part:'.$t['id'],$entries,$media,$stack,$budget);
+            if ($t['type']==='slot'&&$t['name']==='part') $this->walk('part:'.$t['id'],$entries,$media,$stack,$budget,$bytes);
     }
 
     /** Each stock run passes unchanged through the existing strict renderer.
@@ -76,6 +78,7 @@ final class ThemeRenderer
     private function tokens(string $body,array $media): array
     {
         if (strlen($body)>131072||!preg_match('//u',$body)||preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/',$body)) $this->fail('Invalid layout document.');
+        if (preg_match_all('~<!--[ \t\r\n]+wp:~',$body)>128) $this->fail('Aggregate layout block count exceeds limit.');
         $pieces=preg_split('~(<!--\s+wp:kern/[^>]*?-->)~s',$body,-1,PREG_SPLIT_DELIM_CAPTURE);
         $tokens=[];
         foreach ($pieces as $piece) {
