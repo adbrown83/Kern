@@ -52,7 +52,7 @@ $invalidBodies=[
     'decorative nonempty alt'=>image($png,1,'not decorative',true),
     'decorative missing role'=>str_replace(' role="none"','',image($png,1,'',true)),
     'normal role none'=>str_replace(' class="wp-image-1"',' class="wp-image-1" role="none"',image($png,1)),
-    'unapproved focal metadata'=>str_replace('"linkDestination":"none"','"linkDestination":"none","focalPoint":{"x":0.25,"y":0.75}',image($png,1)),
+    'out-of-bounds focal metadata'=>str_replace('"linkDestination":"none"','"linkDestination":"none","focalPoint":{"x":1.25,"y":0.75}',image($png,1)),
     'wrong class'=>str_replace('wp-image-1','wp-image-2',image($png,1)),
     'missing ID'=>str_replace(['"id":1,',' class="wp-image-1"'],'',image($png,1)),
     'editor injected srcset'=>str_replace(' class="wp-image-1"',' srcset="/untrusted.png 320w" class="wp-image-1"',image($png,1)),
