@@ -49,7 +49,7 @@ Coverage invariant: every supported/adapter row must have actual positive and ne
 
 **Before pilot:** all claimed supported controls/variants actual roundtrip, PHP semantics and negative gates; all unsupported IDs blocked. Pinned package upgrade/drift receipts, representative new-site build with menus/forms/media/query/patterns and content migration handling where scoped. Keyboard/responsive/human accessibility, multi-browser smoke, actual backup/restore/failure/rollback/outage, security/permissions, comparison with maintained equivalent site's performance and development effort. No production clearance or superiority claim based on isolated checks.
 
-## Decisions for Aaron
+## Original decision questions (historical)
 
 1. Approve exhaustive inventory and explicit status for every exact pinned core ID, not blanket implementation of WordPress-runtime features.
 2. Approve supported controls/variants and priority: normal media, links, layout and structured listing first, then editorial conveniences; each deferred/disabled category gets a reason.
@@ -57,4 +57,4 @@ Coverage invariant: every supported/adapter row must have actual positive and ne
 4. Decide external-link, embed, media/download/file, raw HTML and shortcode policy. Recommend default deny executable/opaque blocks.
 5. Continuous independent manifest gate in PRs and whenever pinned package changes, not a one-off checklist.
 
-No runtime, GitHub, production change or fresh exhaustive actual test performed.
+The [confirmed product scope](product-scope.md) records subsequent approved choices and remaining open implementation contracts; the first managed Image increment has separate [verified B2a evidence](phase2b2a-evidence.md). This original audit proposal is a historical source/acceptance record, not refreshed inventory status or proof of the newly approved scope. No exhaustive actual per-block test performed by this proposal.

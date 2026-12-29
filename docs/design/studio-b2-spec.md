@@ -2,6 +2,8 @@
 
 **Proposed implementation handoff.** This is a bounded next increment from independently verified integrated [Phase 2B1 baseline](../architecture/phase2b1-evidence.md), public dev commit [644bdfa](https://github.com/adbrown83/Kern/commit/644bdfa19cda43992c92d3b7a62b423976f01b5c). These next features are planned, not implemented. Preserve the selected Kern Studio list-first experience, actual editing canvas/public theme fidelity, immutable canonical body, separate authority to publish, explicit mixed revision selection, and rollback. Contract names and field shapes below are design targets to reconcile with Mill, Quill and Press; no new parallel editor/renderer.
 
+**Scope update:** [confirmed product scope](../architecture/product-scope.md) expands the approved target beyond this initial bounded plan (additional media/downloads, embed/link options, taxonomy, pagination, interactive blocks and site tools). The [first managed raster increment](../architecture/phase2b2a-evidence.md) is now verified; per-use focal/crop/aspect/caption, broader media and global layout references remain planned. Original milestone limits below stage implementation rather than exclude approved later capabilities. No runtime status or provider support is implied by approval.
+
 ## 1. Scope and sequence
 
 | Milestone | Outcome | Dependencies |
