@@ -147,6 +147,7 @@ const ck=(message,ok)=>{assert(ok,message);count++;console.log('PASS '+message);
     const library=page.getByText('Open Media Library',{exact:true});await library.waitFor({timeout:15000});
     // Native Replace menu uses roving arrow focus; no pointer or forced focus.
     for(let i=0;i<12&&!(await focused(library));i++)await page.keyboard.press('ArrowDown');
+    await shot('replace-menu-320');
     if(!(await focused(library)))await tabTo(library,'Open Media Library',30);
     await inView(library,'Open Media Library');await page.keyboard.press('Enter');
     const dialog=page.getByRole('dialog',{name:'Choose an image',exact:true});await dialog.waitFor();

@@ -93,3 +93,26 @@ isolated smoke is not evidence of actual image decoder safety, real PostgreSQL
 or file storage, stock Gutenberg Image insertion/replacement, public asset
 reachability, rendition parity, rollback or outage behavior. Quill, Press, Mill
 and Guard test those real contracts in the merged disposable runtime.
+
+
+## Second managed Image gate — actual compact Studio keyboard UX
+
+Run `node tests/frame/image-controls-ux.cjs` against a **fresh disposable
+core-only actual runtime**, with the same test-only actor, local database
+(`kern_test`), loopback admin origin, primary fixture and pinned browser
+toolchain used by the Guard media suite. The runner requires
+`GUARD_DISPOSABLE=1`, `DB_DATABASE=kern_test`, `GUARD_ADMIN_ORIGIN`,
+`GUARD_EDITOR_PASSWORD`, and `GUARD_MEDIA_FIXTURE_ROOT`. It must never be
+pointed at a shared or customer site. The fixture is synthetic; the upload,
+content save and native Image controls are actual application paths.
+
+From an explicitly selected native Image, exercise real Tab and stock toolbar
+roving focus at 390 and 320 CSS pixels, preset aspect ratio, scale, width,
+height, two-axis focal inputs, caption, exact save/reopen and picker
+cancellation. No forced focus into native controls, no relaxed horizontal
+viewport assertion, no whole-page overflow, and no change to library metadata
+from per-use edits. Optional `FRAME_IMAGE_UX_SCREENSHOTS` stores private
+diagnostic screenshots outside source. This runner does not claim a complete
+keyboard-only journey from login, WCAG certification, renderer/public
+geometry, permissions, publication or outage acceptance; Guard owns those
+separate actual-runtime checks.
