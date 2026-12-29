@@ -1,6 +1,10 @@
 # Kern
 Laravel Gutenberg CMS
 
+## First-run neutral Home and 404 drafts
+
+After importing the approved starter theme and provisioning a real publisher, explicitly run `php artisan kern:site:init --admin-email=your-existing-publisher@example.test` (or the equivalent `./vendor/bin/sail artisan ...` in an already configured Sail checkout). This creates only missing neutral private Home and 404 drafts, preserves existing content and does not publish. See the [safe first-run setup](../architecture/site-initialization.md). The future installer will invoke this same service after authorized account creation. Historical phase evidence below describes normal seeding before the optional initializer existed.
+
 ## Phase 2B2a native Image presentation: second bounded increment
 
 The managed raster library now supports native per-use Image width/height, approved aspect ratios, Cover/Contain fit and independent focal point, meaningful caption and alt or explicit decorative state. The same immutable asset can appear with different settings in separate blocks. Actual browser checks passed for native controls (24), mobile keyboard/focus (32), configurable upload limits (5), first media regression (51), and B1 theme regression (55). The native editor/public comparisons cover five matched inner viewports and authored relative geometry, not absolute document position. PHP/PostgreSQL passed 25 tests with 649 assertions; actual HTTP and restart tests, static-outage results, and remaining boundaries are recorded in [second increment evidence](../architecture/phase2b2a-image-controls-evidence.md).
