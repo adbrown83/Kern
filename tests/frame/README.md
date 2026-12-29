@@ -83,7 +83,7 @@ Optional `FRAME_SCREENSHOTS` points to a disposable directory outside the
 checkout for visual inspection.
 
 Actual Chromium exercises 125-image pagination and search, grid/list
-selection, authenticated multipart XHR upload/status, rejection, dedup with
+selection, fresh deployment upload limits before multipart POST (including stale lower caps, malformed direct/list response and no POST on failure), authenticated multipart XHR upload/status, rejection, dedup with
 retained metadata, uncertain response followed by explicit refresh, retirement
 and role-aware controls, malformed nonlocal asset-path rejection plus exact primary/companion DTO validation (small originals with zero companions, larger originals with exact ordered widths, reject missing original digest, duplicated primary, missing companion, ratio and order faults), active-only
 picker and retired-selection race rejection, explicit selection, parent and
@@ -93,3 +93,26 @@ isolated smoke is not evidence of actual image decoder safety, real PostgreSQL
 or file storage, stock Gutenberg Image insertion/replacement, public asset
 reachability, rendition parity, rollback or outage behavior. Quill, Press, Mill
 and Guard test those real contracts in the merged disposable runtime.
+
+
+## Second managed Image gate — actual compact Studio keyboard UX
+
+Run `node tests/frame/image-controls-ux.cjs` against a **fresh disposable
+core-only actual runtime**, with the same test-only actor, local database
+(`kern_test`), loopback admin origin, primary fixture and pinned browser
+toolchain used by the Guard media suite. The runner requires
+`GUARD_DISPOSABLE=1`, `DB_DATABASE=kern_test`, `GUARD_ADMIN_ORIGIN`,
+`GUARD_EDITOR_PASSWORD`, and `GUARD_MEDIA_FIXTURE_ROOT`. It must never be
+pointed at a shared or customer site. The fixture is synthetic; the upload,
+content save and native Image controls are actual application paths.
+
+From an explicitly selected native Image, exercise real Tab and stock toolbar
+roving focus at 390 and 320 CSS pixels, preset aspect ratio, scale, width,
+height, two-axis focal inputs, caption, exact save/reopen and picker
+cancellation. No forced focus into native controls, no relaxed horizontal
+viewport assertion, no whole-page overflow, and no change to library metadata
+from per-use edits. Optional `FRAME_IMAGE_UX_SCREENSHOTS` stores private
+diagnostic screenshots outside source. This runner does not claim a complete
+keyboard-only journey from login, WCAG certification, renderer/public
+geometry, permissions, publication or outage acceptance; Guard owns those
+separate actual-runtime checks.

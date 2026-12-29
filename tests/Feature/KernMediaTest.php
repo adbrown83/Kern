@@ -85,4 +85,85 @@ final class KernMediaTest extends TestCase
         catch (ValidationException) {$this->assertTrue(true);}
         $this->assertSame(MediaRepository::MAX_ASSETS,DB::table('media_assets')->count());
     }
+    /** Actual stock-generated fixture controls remain revision-owned; no media row mutation. */
+    public function test_image_control_revisions_preserve_one_immutable_media_identity(): void
+    {
+        $repo=app(MediaRepository::class);
+        $processed=app(ImageProcessor::class)->process($this->png(640,320,0x276f93));
+        $asset=$repo->import($processed,'Shared raster','Suggested description',$this->actor())['item'];
+        $this->actingAs(\App\Models\User::query()->where('email','editor@kern.test')->firstOrFail());
+        $fixture=function(string $name) use($asset):string {
+            $body=file_get_contents(base_path('contracts/fixtures/kern-image-control-'.$name.'.html'));
+            $this->assertIsString($body);
+            $original='5f850cb9de1cb25c34561b1cafebe022fcea2b23299de8fc839aea189ddaf45e';
+            return str_replace(['/media/'.$original.'/'.$original.'.png','"id":42','wp-image-42'],[$asset['src'],'"id":'.$asset['id'],'wp-image-'.$asset['id']],$body);
+        };
+        $first=$fixture('widthCrop');$second=$fixture('cropContain');
+        $body=$first."\n\n".$second;
+        $created=$this->postJson('/api/v1/content',['type'=>'page','title'=>'Independent image uses','path'=>'/guard-image-controls-native','body'=>$body,'fields'=>[],'contract_version'=>1])->assertCreated()->assertJsonPath('draft.body',$body)->json();
+        $baselineMap=$repo->mapForBodies([$body]);$baselineBytes=$repo->bytesForMap($baselineMap);
+        $beforeRevisions=DB::table('content_revisions')->where('item_id',$created['id'])->count();
+        $next=$fixture('custom')."\n\n".$second;
+        $save=['title'=>$created['title'],'path'=>$created['path'],'body'=>$next,'fields'=>[],'seo'=>[],'contract_version'=>1,'base_revision_id'=>$created['draft']['id']];
+        $updated=$this->postJson('/api/v1/content/'.$created['id'].'/revisions',$save)->assertCreated()->assertJsonPath('draft.body',$next)->assertJsonPath('published_revision_id',null)->json();
+        $this->assertNotSame($created['draft']['id'],$updated['draft']['id']);
+        $this->assertSame($body,DB::table('content_revisions')->where('id',$created['draft']['id'])->value('body'));
+        $this->assertSame($next,DB::table('content_revisions')->where('id',$updated['draft']['id'])->value('body'));
+        $this->assertSame($beforeRevisions+1,DB::table('content_revisions')->where('item_id',$created['id'])->count());
+        $this->assertSame($baselineMap,$repo->mapForBodies([$next]));
+        $this->assertSame($baselineBytes,$repo->bytesForMap($repo->mapForBodies([$next])));
+        $this->assertSame($asset,$repo->show($asset['id']));
+        $this->assertSame(1,DB::table('media_assets')->count());
+        $save['base_revision_id']=$updated['draft']['id'];
+        $save['body']=str_replace('object-position:25% 75%','object-position:99% 99%',$next);
+        $this->assertNotSame($next,$save['body']);
+        $this->postJson('/api/v1/content/'.$created['id'].'/revisions',$save)->assertUnprocessable()->assertJsonValidationErrors('body');
+        $this->assertSame($updated['draft']['id'],DB::table('content_items')->where('id',$created['id'])->value('draft_revision_id'));
+        $this->assertSame($beforeRevisions+1,DB::table('content_revisions')->where('item_id',$created['id'])->count());
+    }
+    public function test_configured_upload_limits_are_exact_lower_only_and_fail_closed(): void
+    {
+        $defaults=config('kern.media_limits');
+        $this->assertSame(['max_upload_bytes'=>8388608,'max_dimension'=>4096,'max_pixels'=>16777216],\App\Domain\Media\MediaLimits::configured()->resource());
+        $this->actingAs(\App\Models\User::query()->where('email','editor@kern.test')->firstOrFail());
+        $png=$this->png(8,6,0x145678);
+        $file=fn()=>\Illuminate\Http\UploadedFile::fake()->createWithContent('synthetic.png',$png);
+        $upload=fn()=>$this->post('/api/v1/media',['title'=>'Configured limit','default_alt'=>'','file'=>$file()],['Accept'=>'application/json']);
+        try {
+            $valid=['max_upload_bytes'=>(string)strlen($png),'max_dimension'=>'8','max_pixels'=>'48'];
+            config(['kern.media_limits'=>$valid]);
+            $expected=['max_upload_bytes'=>strlen($png),'max_dimension'=>8,'max_pixels'=>48];
+            $this->getJson('/api/v1/media/limits')->assertOk()->assertExactJson($expected);
+            $this->getJson('/api/v1/media')->assertOk()->assertJsonPath('limits',$expected);
+            $asset=$upload()->assertCreated()->json();
+            $this->assertSame(1,DB::table('media_assets')->count());
+            foreach (['max_upload_bytes'=>(string)(strlen($png)-1),'max_dimension'=>'7','max_pixels'=>'47'] as $key=>$value) {
+                config(['kern.media_limits'=>array_replace($valid,[$key=>$value])]);
+                $upload()->assertUnprocessable()->assertJsonValidationErrors('file');
+                try {app(ImageProcessor::class)->process($png);$this->fail('Decoder accepted over configured limit.');}
+                catch (ValidationException) {$this->assertTrue(true);}
+                $this->assertSame(1,DB::table('media_assets')->count());
+                $this->getJson('/api/v1/media/'.$asset['id'])->assertOk()->assertJsonPath('original_sha256',$asset['original_sha256']);
+            }
+            $invalid=[
+                ['max_upload_bytes','0'],['max_upload_bytes','8388609'],['max_upload_bytes','1e3'],['max_upload_bytes',' 1024'],
+                ['max_dimension','4097'],['max_dimension','8.5'],['max_dimension',false],['max_dimension',null],
+                ['max_pixels','16777217'],['max_pixels','-1'],['max_pixels','999999999999999999'],
+            ];
+            foreach ($invalid as $index=>[$key,$value]) {
+                // Keep real per-actor rate limiting intact; split the matrix across
+                // the two explicitly authorized synthetic upload actors.
+                if ($index===7) $this->actingAs(\App\Models\User::query()->where('email','publisher@kern.test')->firstOrFail());
+                config(['kern.media_limits'=>array_replace($valid,[$key=>$value])]);
+                try {\App\Domain\Media\MediaLimits::configured();$this->fail('Invalid policy accepted.');}
+                catch (\InvalidArgumentException) {$this->assertTrue(true);}
+                $this->getJson('/api/v1/media/limits')->assertStatus(503);
+                $this->getJson('/api/v1/media')->assertStatus(503);
+                $upload()->assertStatus(503);
+                $this->assertSame(1,DB::table('media_assets')->count());
+            }
+            // A configuration error cannot damage previously approved media.
+            $this->getJson('/api/v1/media/'.$asset['id'])->assertOk()->assertJsonPath('id',$asset['id']);
+        } finally { config(['kern.media_limits'=>$defaults]); }
+    }
 }

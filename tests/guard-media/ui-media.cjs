@@ -85,20 +85,40 @@ const para=s=>'<!-- wp:paragraph -->\n<p>'+s+'</p>\n<!-- /wp:paragraph -->';
     ck('selected image suggests library alt at insertion',await im.getAttribute('alt')===asset.default_alt);
     return block;
  }
+ async function selectNativeImage(p,block){
+    const img=block.locator('img').first();await img.scrollIntoViewIfNeeded();
+    const point=await img.evaluate(el=>{
+      const r=el.getBoundingClientRect(),w=el.ownerDocument.defaultView;
+      const x=(Math.max(1,r.left)+Math.min(w.innerWidth-1,r.right))/2,y=(Math.max(1,r.top)+Math.min(w.innerHeight-1,r.bottom))/2;
+      const target=el.ownerDocument.elementFromPoint(x,y);
+      return {x,y,same:!!target&&target.closest('[data-type="core/image"]')===el.closest('[data-type="core/image"]')};
+    });
+    const canvas=await p.locator('iframe[name=editor-canvas]').boundingBox(),v=p.viewportSize();
+    assert(canvas&&point.same,'visible Image pointer target belongs to exact intended block');
+    const x=canvas.x+point.x,y=canvas.y+point.y;
+    assert(x>=0&&y>=0&&x<v.width&&y<v.height,'actual Image pointer inside outer viewport');
+    await p.mouse.click(x,y);
+    let selected=false;
+    for(let i=0;i<50;i++){selected=await block.evaluate(el=>el.classList.contains('is-selected')||el.getAttribute('aria-selected')==='true');if(selected)break;await p.waitForTimeout(100);}
+    assert(selected,'actual intended native block selected');
+ }
  async function controls(p,block,alt,decorative){
-    await block.locator('img').first().click();
+    await selectNativeImage(p,block);
     const altField=p.getByLabel(/Alternative text|Image alt text/i).first();const decorativeField=p.getByLabel(/Mark as decorative|Decorative image/i).first();
     if(decorative){await decorativeField.waitFor({timeout:10000});await decorativeField.check();}
     else{await altField.waitFor({timeout:10000});await altField.fill(alt);}
     const im=block.locator('img').first();ck('actual per-use image alt/decorative control updates native canvas',decorative?await decorativeField.isChecked():await im.getAttribute('alt')===alt);
-    ck('no unsupported focal/crop/aspect/resize control presented as ready',await p.getByRole('button',{name:/^Focal point$|^Crop$|^Aspect ratio$|^Resize$/i}).count()===0&&await frame(p).getByRole('button',{name:/^Focal point$|^Crop$|^Aspect ratio$|^Resize$/i}).count()===0&&await p.getByLabel(/^Focal point$|^Aspect ratio$/i).count()===0);
+    // Second Image increment now intentionally exposes finite per-use fit,
+    // geometry and caption. Preserve the first-gate feature boundary where
+    // it still applies: no destructive original edit or arbitrary URL/link.
+    ck('no unsupported destructive source edit or remote URL/link control presented as ready',await p.getByRole('button',{name:/^(Crop|Edit original image|Edit image|Insert from URL|Link)$/i}).count()===0&&await frame(p).getByRole('button',{name:/^(Crop|Edit original image|Edit image|Insert from URL|Link)$/i}).count()===0);
  }
  async function save(s,id,before,asset,decorative,alt){
     const p=s.p,wait=p.waitForResponse(r=>r.url()===admin+C+'/'+id+'/revisions'&&r.request().method()==='POST',{timeout:30000});await p.getByRole('button',{name:'Save draft',exact:true}).click();const r=await wait;assert.equal(r.status(),201);
     const data=await detail(s,id),sent=r.request().postDataJSON();
     ck('actual native Image exact persisted immutable canonical bytes, not implicit publish',data.draft.id!==before.draft.id&&data.draft.body===sent.body&&data.draft.body.includes(asset.src)&&data.draft.body.includes('"id":'+asset.id)&&data.draft.body.includes(decorative?'isDecorative":true':'alt="'+alt+'"')&&data.published_revision_id===before.published_revision_id);
     await openEditor(s,id);const im=frame(p).locator('[data-type="core/image"] img').first();await im.waitFor({timeout:20000});
-    if(decorative){await im.click();await p.getByLabel(/Mark as decorative|Decorative image/i).first().waitFor();}
+    if(decorative){await selectNativeImage(p,frame(p).locator('[data-type="core/image"]').first());await p.getByLabel(/Mark as decorative|Decorative image/i).first().waitFor();}
     ck('fresh actual native reopen exact saved contextual image state',(decorative?await p.getByLabel(/Mark as decorative|Decorative image/i).first().isChecked():await im.getAttribute('alt')===alt)&&(await im.getAttribute('src')).endsWith(asset.src));
     return data;
  }
@@ -147,7 +167,7 @@ const para=s=>'<!-- wp:paragraph -->\n<p>'+s+'</p>\n<!-- /wp:paragraph -->';
     // choose real managed asset, then preserve contextual alt per use.
     const selectedLive=await detail(editor,home.id);
     ck('published managed image revision matches explicit selection before replacement',selectedLive.published_revision_id===saved.draft.id&&selectedLive.draft.id===saved.draft.id);
-    await openEditor(editor,home.id);const image=frame(p).locator('[data-type="core/image"]').first();await image.locator('img').click();
+    await openEditor(editor,home.id);const image=frame(p).locator('[data-type="core/image"]').first();await selectNativeImage(p,image);
     const replace=await visibleControl(p,frame(p),'button',/^Replace$/);await replace.click();
     // Stock Replace renders an exact menu text, not a button role.
     const library=p.getByText('Open Media Library',{exact:true});await library.waitFor({state:'visible',timeout:15000});await library.click();await choose(p,second);
@@ -204,6 +224,6 @@ const para=s=>'<!-- wp:paragraph -->\n<p>'+s+'</p>\n<!-- /wp:paragraph -->';
     await staticBytes(visitor,uploaded.src,404);await staticBytes(visitor,'/guard-native-upload',404);
     ck('native direct upload and saved image draft stay private until selected',true);
     ck('no unexpected actual browser errors/invalid warning/nonlocal requests',errors.length===0&&invalid.length===0&&external.length===0);
-    console.log(`GUARD B2A MEDIA UI SUMMARY ${count} passed; zero raised failures. First slice only; focal/crop/caption separately planned.`);
+    console.log(`GUARD B2A MEDIA UI SUMMARY ${count} passed; zero raised failures. First managed image regression; per-use presentation covered by separate second gate.`);
  }finally{for(const c of contexts)await c.close().catch(()=>{});await browser.close();}
 })().catch(e=>{console.error(`GUARD B2A MEDIA UI NOT PASSED after ${count}: ${e.message}`);process.exitCode=1;});

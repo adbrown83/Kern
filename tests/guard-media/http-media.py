@@ -118,6 +118,7 @@ def main():
     designer=h.Session(admin).login('layout-admin@kern.test',os.environ['GUARD_LAYOUT_ADMIN_PASSWORD'])
     visitor=h.Session(public);anon=h.Session(admin)
     fresh=library(editor);h.check('genuine normal install media empty and editor upload authority',fresh['items']==[] and fresh['pagination']['total']==0 and fresh['capabilities']=={'can_upload':True,'can_retire':False})
+    h.check('default list discloses exact hard upload limits',fresh['limits']=={'max_upload_bytes':8388608,'max_dimension':4096,'max_pixels':16777216})
     h.check('publisher has retire authority',library(publisher)['capabilities']=={'can_upload':True,'can_retire':True})
     h.status(viewer.request(M),403,'viewer media list denied');h.status(anon.request(M),(401,403),'anonymous media list denied')
     h.status(upload(viewer,'primary.png'),403,'viewer upload denied')

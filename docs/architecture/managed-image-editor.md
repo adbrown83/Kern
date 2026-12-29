@@ -61,3 +61,78 @@ harness optionally enables managed body editing via QUILL_MANAGED_MEDIA=1.
 The small-image mock now follows the backend companion-only renditions
 contract (empty companions for a 64px original); it requires the paired
 Frame DTO correction.
+
+## Second image presentation gate (workstream)
+
+For approved managed Image references only, the native content inspector
+now exposes the stock dimensions slot: seven fixed aspect ratio presets
+(and Original), Cover/Contain, pixel Width and Height, and the native
+numeric focal position fields. The native caption toolbar is available
+for non-decorative managed images. No replacement block, raw CSS, arbitrary
+ratio, destructive source-image editor or free-drag resize is exposed.
+Use the stock measured pixel fields to resize; free-drag handles are not
+exposed because they can emit unsupported arbitrary aspect-ratio tokens.
+Legacy/demo and layout images retain the original constrained grammar.
+
+Bounded canonical attributes are width/height (integer 1..4096px or auto),
+aspectRatio (1, 4/3, 3/2, 16/9, 2/3, 3/4, 9/16 or auto), scale (cover
+or contain), focalPoint exact numeric x/y in [0,1] and caption (up to 2000
+UTF-8 bytes, six approved inline tags plus breaks, meaningful content,
+no links/attributes). Dormant focal attributes may survive choosing
+Original, without generating object-position CSS. The native decorative
+toggle clears the caption. Existing image bytes and other uses of the
+same immutable asset are unchanged.
+
+The actual pinned browser generator catalogue and
+tests/quill-editor/image-controls-acceptance.cjs cover native serializer
+fixtures, real aspects/fit/focal/width, actual caption edit, exact save
+and reopen, decorative/Original reset, separate same-asset presentation
+and unsafe-attribute refusals. Five groups and the previous six managed
+Image groups passed against a disposable mock media API, no external or
+WordPress network requests. Integrated publication and matched actual
+public/Canvas responsive geometry remain independent application gates.
+
+The independent renderer-paired native browser test
+`tests/quill-editor/image-controls-parity.cjs` passed **300** style and
+geometry comparisons across actual matched 1440/1280/768/390/320px
+viewports. It uses a disposable Press-generated body/context/media/public
+fixture directory (`QUILL_PRESS_IMAGE_FIXTURE`), built native editor
+harness (`QUILL_EDITOR_ORIGIN`), and exact public release served at
+`QUILL_PUBLIC_ORIGIN`, both loopback. The test verifies exact public HTML,
+shared stylesheet digest and digest of every mock editor media response,
+actual crop/fit/focal, responsive geometry, caption type and figure
+margins for two uses of the same asset; selected public rendition paths
+must be in the immutable approved map. No generated release or raster is
+committed here. This is standalone real-browser/Press evidence; the
+integrated application gate remains separate.
+
+## Configured media limits and native upload error feedback
+
+The native stock Upload delegates to the same media upload adapter as
+the library, which reads the current site's configured upload limits
+before each POST. The native error callback still clears the temporary
+preview; Kern additionally displays the sanitized structured file error
+(or a fixed generic error) in its existing accessible editor status,
+because the standalone editor does not mount a WordPress snackbar list.
+The native test mock returns the required direct/list limits DTO. The
+actual browser verifies that current limits are read immediately before
+the successful multipart POST, then a lowered 256-byte site ceiling
+refuses the genuine 303-byte synthetic PNG before any additional POST,
+clears the temporary preview, and visibly states the configured ceiling.
+Seven managed-image and five native presentation groups passed with the
+paired configured-limits shared adapter.
+
+## Native picker cancellation focus
+
+A native Replace menu item may disappear (or remain connected but
+unfocusable) while the media picker is open. The picker captures the
+actual contextual open toolbar trigger and selected native Image block
+identity before opening. When Frame's dialog cannot restore the original
+visible opener, the narrow fallback focuses that exact toolbar trigger,
+or that same Image root in the actual editor iframe. It never sends
+focus to a generic document body or unrelated block. The disposable
+320px native browser acceptance verifies Escape restores the exact
+initial Image chooser button, then Replace-picker Escape restores the
+contextual toolbar or original selected Image, with canonical bytes
+unchanged. It uses the paired Frame modal-focus and popover-placement
+corrections, not a substitute menu.

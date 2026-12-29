@@ -39,3 +39,22 @@ python3 tests/PressPhase2/static-http.py "$PUBLIC_ROOT" --serve PORT
 ~~~
 
 The native tests verify actual synthetic PNG/JPEG/WebP artifacts, three companion widths, selected source/ID/MIME/digest and shape rejection, body-only scope, preview/public parity, full release activation, old media omission, failure survival and retained coherent rollback. HTTP smoke confirms actual raster bytes/MIME and 404 on unapproved paths. Prior Phase 1/2A/B1 native tests remain required. Separate actual editor-produced fixture, upload pipeline and integrated browser verification are necessary before calling the feature complete.
+
+## Second Image control gate (WIP)
+
+Canonical native Gutenberg Image blocks now have a bounded per-use presentation contract for registered raster originals. No managed file or rendition bytes, ID, URL, media record, or global reference are changed when an editor selects a different crop, focal position, dimension or caption. Only the ordinary immutable content revision changes. This is non-destructive visual fit/crop, not destructive source-image editing.
+
+- `width` and `height`: native string values `auto` or integer px from 1 to 4096. The stock figure has `is-resized` when dimensions are present. Stock width-only uses height:auto; height-only and width:auto are accepted only as exact native style serialization.
+- `aspectRatio`: approved preset strings `auto`, `1`, `4/3`, `3/2`, `16/9`, `2/3`, `3/4`, `9/16`; no custom ratio expressions or square aliases (native UI emits `1`). `scale` is cover or contain. `focalPoint` is a precise numeric object `{x,y}` in 0..1, converted to stock rounded integer percentages when scale is present. Native dormant focal coordinates after a scale reset remain valid but emit no position style; this is not a visible crop.
+- The generated image style is reconstructed strictly from these validated attributes, in pinned stock order (aspect-ratio/object-fit/object-position/width/height). Stock persisted style must exactly agree with this reconstruction. No additional property, editor-authored srcset/sizes, class, arbitrary CSS, title/link or unsafe markup. Legacy fixture images and layout/part templates do not enable these registered controls.
+- Caption is the stock `figcaption.wp-element-caption` with meaningful text and the existing curated inline rich-text subset, at most 2000 input bytes; no links/attributes or arbitrary markup. A decorative image cannot also contain a caption, consistent with actual native decorator edit behavior; its explicit empty alt/role=none rules remain.
+- Renderer preserves intrinsic image dimensions and generates responsive source candidates from the same approved frozen rendition records. Default viewport hint remains capped at 1280px; explicit approved pixel width caps the hint further. Max-width existing shared CSS avoids mobile overflow, and aspect/height:auto enables responsive crop geometry. The conservative viewport-based hint may oversupply narrow nested layout slots; it is not a claim of globally optimal image downloads. Explicit fixed pixel height and fit remain native properties.
+- No Gallery, Cover, Media & Text, PDF/video or arbitrary CSS additions. Actual editor UI, authoring and combined persistence/HTTP/outage/rollback gates remain separately required.
+
+The second gate source tests consume the exact actual pinned Chromium-generated control fixtures (from Quill, not reconstructed bytes), reject decorative-caption and malicious/ambiguous style/attribute mismatches, and adapt those fixture paths to independent synthetic raster originals only for rendition/publication tests. Run after generating the ordinary media test rasters:
+
+~~~sh
+php tests/PressPhase2BImageControls/controls.php contracts/fixtures "$FIXTURE_ROOT"
+~~~
+
+Verify scoped native render/preview parity, alternate selected revisions, failed activation survival, exact retained image controls/asset rollback, and matched actual native canvas/public responsive geometry before acceptance.

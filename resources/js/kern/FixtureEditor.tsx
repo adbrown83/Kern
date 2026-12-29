@@ -9,7 +9,7 @@ import { LayoutContractContext, permittedLayoutBlocks, type LayoutContract } fro
 import { protectedContext, verifiedStylesheet, type SiteEditorContext, type ThemeEditorStylesheet } from './siteContext';
 export type {SiteEditorContext,ThemeEditorStylesheet} from './siteContext';
 import {ManagedMediaContext,ManagedImageContentControls,managedMediaUpload} from './managedImageEditor';
-import {allowedImageURL} from './imageContract';
+import {allowedImageURL,managedImageRatios} from './imageContract';
 import themeCss from '../../../themes/starter/theme.css?inline';
 
 export type FixtureEditorProps = LayoutContract & {
@@ -55,8 +55,9 @@ export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady
   const hasContextOrStyle=!!siteContext||!!layoutStylesheet;
   const stylePending=hasContextOrStyle&&styleShape&&!checked;
   const styleIssue=hasContextOrStyle&&(!styleShape||(checked&&approvedStyle.css===null));
+  const [uploadNotice,setUploadNotice]=useState('');
   const allowedSettings=useMemo(()=>({...settings,allowedBlockTypes:[...allowedBlockTypes,...permittedLayoutBlocks({mode,layoutEntryId})],
-    ...(managedMedia&&!readOnly?{mediaUpload:managedMediaUpload,allowedMimeTypes:{png:'image/png',jpg:'image/jpeg',webp:'image/webp'},imageDefaultSize:'full',imageSizes:[{slug:'full',name:'Full size'}],imageEditing:false}:{})}),[mode,layoutEntryId,managedMedia,readOnly]);
+    ...(managedMedia&&!readOnly?{mediaUpload:(request:Parameters<typeof managedMediaUpload>[0])=>managedMediaUpload(request,setUploadNotice),allowedMimeTypes:{png:'image/png',jpg:'image/jpeg',webp:'image/webp'},imageDefaultSize:'full',imageSizes:[{slug:'full',name:'Full size'}],imageEditing:false,__experimentalFeatures:{dimensions:{defaultAspectRatios:false,aspectRatios:{theme:managedImageRatios}}}}:{})}),[mode,layoutEntryId,managedMedia,readOnly]);
   // Intentionally read markup only as a mount input; parent remounts for a deliberate reopen.
   const [initial] = useState(() => inspectMarkup(initialMarkup,contract));
   const [blocks, setBlocks] = useState(initial.blocks);
@@ -100,7 +101,7 @@ export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady
     }
     const nextHistory=recordHistory(historyRef.current,body);
     if(nextHistory!==historyRef.current) {
-      historyRef.current=nextHistory;setHistory(nextHistory);
+      historyRef.current=nextHistory;setHistory(nextHistory);setUploadNotice('');
       onPersistentMarkupChange(body);
     }
   };
@@ -111,7 +112,7 @@ export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady
     historyRef.current=nextHistory;setHistory(nextHistory);
     setBlocks(snapshot.blocks);
     applyIssue(snapshot.blocks.length===0?'Add at least one block before saving.':null);
-    setPasteNotice('');
+    setPasteNotice('');setUploadNotice('');
     onPersistentMarkupChange(nextHistory.present);
   };
   const undo=()=>{
@@ -176,6 +177,7 @@ export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady
       </div>
       {issue&&<p role="alert">{issue} Finish the block or undo the change before saving.</p>}
       {pasteNotice&&<p role="status">{pasteNotice}</p>}
+      {uploadNotice&&<p role="status">{uploadNotice}</p>}
       {stylePending&&<p role="status">Checking saved layout style…</p>}
       {styleIssue&&<p role="status">The approved theme stylesheet could not be verified. Showing editable body with default styles; use the saved-revision preview to inspect the effective theme.</p>}
       {context.issue&&<p role="status">{context.issue}</p>}
@@ -185,7 +187,7 @@ export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady
         <LayoutContractContext.Provider value={contract}>
         <BlockEditorProvider value={blocks} settings={allowedSettings}
           onInput={(next) => update(next)} onChange={(next) => update(next)}>
-          <BlockCanvas height="640px" styles={[{ css },{css: `.kern-layout-slot{display:grid;gap:.35rem;padding:1rem;border:1px dashed #74837b;background:#f6f7f5;color:#172720}.kern-layout-slot small{font-size:.75em}.kern-layout-slot label{display:grid;gap:.25rem}.kern-layout-slot select{max-width:100%}[data-kern-protected]{pointer-events:none;user-select:none}`}] }>
+          <BlockCanvas height="640px" styles={[{ css },{css: `.kern-layout-slot{display:grid;gap:.35rem;padding:1rem;border:1px dashed #74837b;background:#f6f7f5;color:#172720}.kern-layout-slot small{font-size:.75em}.kern-layout-slot label{display:grid;gap:.25rem}.kern-layout-slot select{max-width:100%}[data-kern-protected]{pointer-events:none;user-select:none}.kern-content .wp-block-image .components-resizable-box__handle{display:none!important}`}] }>
             {context.sections?.header_html}
             <main className="kern-content" onKeyDownCapture={onHistoryKey} onPasteCapture={onPaste} onDropCapture={rejectExternalDrop}>
               {context.sections?.before_html}

@@ -4,7 +4,7 @@
 set -euo pipefail
 R="$(cd "$(dirname "$0")/.." && pwd)"
 MODE="${1:-http}"
-[[ "$MODE" == http || "$MODE" == ui || "$MODE" == native || "$MODE" == directory || "$MODE" == theme || "$MODE" == ui-directory || "$MODE" == ui-theme || "$MODE" == ui-mixed-initial || "$MODE" == generic || "$MODE" == ui-generic || "$MODE" == media || "$MODE" == ui-media ]] || { echo 'Usage: scripts/test-phase2a.sh native|http|ui|directory|theme|ui-directory|ui-theme|ui-mixed-initial|generic|ui-generic|media|ui-media'; exit 2; }
+[[ "$MODE" == http || "$MODE" == ui || "$MODE" == native || "$MODE" == directory || "$MODE" == theme || "$MODE" == ui-directory || "$MODE" == ui-theme || "$MODE" == ui-mixed-initial || "$MODE" == generic || "$MODE" == ui-generic || "$MODE" == media || "$MODE" == ui-media || "$MODE" == image-controls || "$MODE" == ui-image-controls || "$MODE" == ux-image-controls || "$MODE" == media-limits || "$MODE" == media-limits-invalid || "$MODE" == media-limit-transition || "$MODE" == ui-media-limits ]] || { echo 'Usage: scripts/test-phase2a.sh native|http|ui|directory|theme|ui-directory|ui-theme|ui-mixed-initial|generic|ui-generic|media|ui-media|image-controls|ui-image-controls|ux-image-controls|media-limits|media-limits-invalid|media-limit-transition|ui-media-limits'; exit 2; }
 for cmd in php initdb postgres pg_isready createdb openssl curl python3 node; do command -v "$cmd" >/dev/null || { echo "Missing $cmd"; exit 2; }; done
 [[ -f "$R/vendor/autoload.php" ]] || { echo 'Run composer install from lock first.'; exit 2; }
 if [[ "$MODE" != native ]]; then [[ -f "$R/public/build/manifest.json" ]] || { echo 'Run npm ci and npm run build first.'; exit 2; }; fi
@@ -42,10 +42,11 @@ for i in $(seq 1 100); do pg_isready -q -h 127.0.0.1 -p "$PGPORT" && break; slee
 kill -0 "$PGPID"
 export PGPASSWORD="$(cat "$RUN/pg-password")"
 createdb -h 127.0.0.1 -p "$PGPORT" -U kern_owner kern_test
+export KERN_MEDIA_MAX_UPLOAD_BYTES=8388608 KERN_MEDIA_MAX_DIMENSION=4096 KERN_MEDIA_MAX_PIXELS=16777216
 export APP_ENV=local APP_DEBUG=false APP_URL="http://127.0.0.1:$ADMINPORT" APP_KEY="base64:$(openssl rand -base64 32)" DB_CONNECTION=pgsql DB_HOST=127.0.0.1 DB_PORT="$PGPORT" DB_DATABASE=kern_test DB_USERNAME=kern_owner DB_PASSWORD="$PGPASSWORD" SESSION_DRIVER=database CACHE_STORE=array LOG_CHANNEL=stderr KERN_EDITOR_PASSWORD="$(openssl rand -hex 16)" KERN_PUBLISHER_PASSWORD="$(openssl rand -hex 16)" KERN_VIEWER_PASSWORD="$(openssl rand -hex 16)" KERN_LAYOUT_ADMIN_PASSWORD="$(openssl rand -hex 16)" KERN_RELEASE_ROOT="$RUN/releases"
 cd "$R"
 php artisan migrate --force --no-interaction
-if [[ "$MODE" == generic || "$MODE" == ui-generic || "$MODE" == media || "$MODE" == ui-media ]]; then
+if [[ "$MODE" == generic || "$MODE" == ui-generic || "$MODE" == media || "$MODE" == ui-media || "$MODE" == image-controls || "$MODE" == ui-image-controls || "$MODE" == ux-image-controls || "$MODE" == media-limits || "$MODE" == media-limits-invalid || "$MODE" == media-limit-transition || "$MODE" == ui-media-limits ]]; then
     export KERN_DEMO_FIXTURES=false GUARD_DISPOSABLE=1 KERN_SITE_TITLE="Guard Generic Site" KERN_SITE_ORIGIN="https://guard-generic.example.test"
     php artisan db:seed --force --no-interaction
     php tests/fixtures/bootstrap-synthetic-actors.php
@@ -63,6 +64,11 @@ if [[ "$MODE" == generic || "$MODE" == ui-generic || "$MODE" == media || "$MODE"
       export CACHE_STORE=database
       python3 tests/guard-media/generate-fixtures.py "$RUN/media-fixtures"
       export GUARD_MEDIA_FIXTURE_ROOT="$RUN/media-fixtures"
+      if [[ "$MODE" == media-limits || "$MODE" == ui-media-limits ]]; then
+        export KERN_MEDIA_MAX_UPLOAD_BYTES=100000 KERN_MEDIA_MAX_DIMENSION=800 KERN_MEDIA_MAX_PIXELS=300000
+      elif [[ "$MODE" == media-limits-invalid ]]; then
+        export GUARD_MEDIA_INVALID_LIMITS=1 KERN_MEDIA_MAX_UPLOAD_BYTES=invalid KERN_MEDIA_MAX_DIMENSION=800 KERN_MEDIA_MAX_PIXELS=300000
+      fi
     fi
 else
     export KERN_DEMO_FIXTURES=true KERN_TEST_THEME_DEMO_ROOT="$RUN/theme-demo" KERN_TEST_THEME_UPGRADE_ROOT="$RUN/theme-upgrade"
@@ -79,6 +85,17 @@ for i in $(seq 1 100); do curl --noproxy '*' -fsS "http://127.0.0.1:$ADMINPORT/u
 kill -0 "$APID"; kill -0 "$SPID"
 curl --noproxy '*' -fsS "http://127.0.0.1:$ADMINPORT/up" >/dev/null
 export GUARD_DISPOSABLE=1 GUARD_ADMIN_ORIGIN="http://127.0.0.1:$ADMINPORT" GUARD_STATIC_ORIGIN="http://127.0.0.1:$STATICPORT" GUARD_EDITOR_PASSWORD="$KERN_EDITOR_PASSWORD" GUARD_PUBLISHER_PASSWORD="$KERN_PUBLISHER_PASSWORD" GUARD_DENIED_PASSWORD="$KERN_VIEWER_PASSWORD" GUARD_LAYOUT_ADMIN_PASSWORD="$KERN_LAYOUT_ADMIN_PASSWORD" GUARD_ENABLE_PREVIEW=1 GUARD_ENABLE_ROLLBACK=1
+# Only transition mode restarts the owned PHP process with another reviewed
+# local policy while preserving exact disposable PostgreSQL/static origin.
+restart_admin() {
+    local phase="$1"
+    kill -TERM "$APID"; wait "$APID" 2>/dev/null || true
+    PIDS=("$PGPID" "$SPID")
+    if curl --noproxy '*' -fsS --max-time 2 "$GUARD_ADMIN_ORIGIN/up" >/dev/null 2>&1; then echo 'FAIL old admin still answering'; exit 1; fi
+    (cd "$R/public"; exec php -d upload_max_filesize=9M -d post_max_size=10M -S "127.0.0.1:$ADMINPORT" "$R/vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php") > "$RUN/admin-$phase.log" 2>&1 & APID=$!; PIDS+=("$APID")
+    for i in $(seq 1 100); do curl --noproxy '*' -fsS "$GUARD_ADMIN_ORIGIN/up" >/dev/null 2>&1 && break; sleep .1; done
+    kill -0 "$APID"; curl --noproxy '*' -fsS "$GUARD_ADMIN_ORIGIN/up" >/dev/null
+}
 case "$MODE" in
     http) python3 tests/guard-phase2/http-phase2.py | tee "$RUN/guard.log" ;;
     ui) node tests/guard-phase2/ui-phase2.cjs | tee "$RUN/guard.log" ;;
@@ -91,7 +108,28 @@ case "$MODE" in
     ui-generic) node tests/guard-generic/ui-generic.cjs | tee "$RUN/guard.log" ;;
     media) python3 tests/guard-media/http-media.py | tee "$RUN/guard.log" ;;
     ui-media) node tests/guard-media/ui-media.cjs | tee "$RUN/guard.log" ;;
+    image-controls) python3 tests/guard-image-controls/http-image-controls.py | tee "$RUN/guard.log" ;;
+    ui-image-controls) node tests/guard-image-controls/ui-image-controls.cjs | tee "$RUN/guard.log" ;;
+    ux-image-controls) node tests/frame/image-controls-ux.cjs | tee "$RUN/guard.log" ;;
+    media-limits|media-limits-invalid) python3 tests/guard-image-controls/http-media-limits.py | tee "$RUN/guard.log" ;;
+    ui-media-limits) node tests/guard-image-controls/ui-media-limits.cjs | tee "$RUN/guard.log" ;;
+    media-limit-transition)
+        export GUARD_MEDIA_LIMIT_STATE="$RUN/limit-state.json"
+        python3 tests/guard-image-controls/http-media-limit-transition.py prepare | tee "$RUN/guard-prepare.log"
+        export KERN_MEDIA_MAX_UPLOAD_BYTES=100000 KERN_MEDIA_MAX_DIMENSION=800 KERN_MEDIA_MAX_PIXELS=300000
+        restart_admin lower
+        python3 tests/guard-image-controls/http-media-limit-transition.py lower | tee "$RUN/guard-lower.log"
+        export KERN_MEDIA_MAX_UPLOAD_BYTES=invalid
+        restart_admin invalid
+        python3 tests/guard-image-controls/http-media-limit-transition.py invalid | tee "$RUN/guard-invalid.log"
+        ;;
 esac
+# Focused UX checks deliberately author a private draft only; they do not
+# claim a static publication or outage acceptance. The full UI gate does.
+if [[ "$MODE" == ux-image-controls && ! -L "$KERN_RELEASE_ROOT/current" ]]; then
+    echo "Focused Image controls UX only; no selected static release in this fresh runtime."
+    exit 0
+fi
 # Compare independent origin responses including status and digest of each
 # intended route before/after stopping both actual PHP and PostgreSQL.
 snapshot() {
