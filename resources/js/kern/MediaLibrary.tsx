@@ -79,7 +79,7 @@ function ImageUpload({onUploaded,onBusy,onRefresh,onCancel}:{onUploaded:(result:
     <p id={prefix+'-hint'} className="studio-status-text">A suggestion for new image uses. Existing blocks keep their own alt text.</p>
     {fieldErrors.default_alt&&<p id={prefix+'-default_alt-error'} className="studio-error-text">{fieldErrors.default_alt}</p>}
     {progress&&<div className="media-upload-progress" role="status">
-      {progress.phase==='processing'?<><progress aria-label="Processing and validating image"/> <span>Upload received; validating and preparing renditions…</span></>:
+      {progress.phase==='processing'?<><progress aria-label="Processing and validating image"/> <span>Upload sent; awaiting server validation and renditions…</span></>:
         <><progress aria-label="Uploading image" {...(progress.total?{max:progress.total,value:progress.loaded}:{})}/> <span>{progress.total?'Uploading '+Math.min(100,Math.round(progress.loaded/progress.total*100))+'%…':'Uploading image…'}</span></>}
     </div>}
     {error&&<p className="studio-error-text" role="alert">{error}</p>}
@@ -99,9 +99,9 @@ function AssetButton({item,selected,onChoose,picker,disabled=false,compact=false
     {selected&&<span className="media-asset-selected"><StudioIcon name="check" size={14}/><span className="kern-sr-only">Selected</span></span>}
   </button>;
 }
-function AssetDetails({item,canRetire,onRetire}:{item:MediaItem;canRetire:boolean;onRetire:()=>void}){
+function AssetDetails({item,canRetire,onRetire,headingRef,onBack}:{item:MediaItem;canRetire:boolean;onRetire:()=>void;headingRef?:React.Ref<HTMLHeadingElement>;onBack?:()=>void}){
   return <aside className="media-details" aria-label="Image details">
-    <h2>Image details</h2>
+    <div className="media-detail-heading"><h2 ref={headingRef} tabIndex={-1}>Image details</h2>{onBack&&<button type="button" className="studio-button media-detail-back" onClick={onBack}>Back to images</button>}</div>
     <div className="media-detail-preview"><img src={thumbnail(item)} alt=""/></div>
     <h3>{item.title}</h3>
     <dl className="media-meta"><dt>Status</dt><dd>{item.retired?'Retired':'Ready'}</dd><dt>Dimensions</dt><dd>{item.width} × {item.height} px</dd>
@@ -122,7 +122,7 @@ function MediaBrowser({picker=false,value,onSelect,onCancel,onBusyChange}:Browse
   const [uploadBusy,setUploadBusy]=useState(false),[selectBusy,setSelectBusy]=useState(false),[retireBusy,setRetireBusy]=useState(false),[retireOpen,setRetireOpen]=useState(false);
   const [notice,setNotice]=useState(''),[problem,setProblem]=useState('');
   const selectionTouched=useRef(false),selectionRequest=useRef<AbortController|null>(null),retirementRequest=useRef<AbortController|null>(null);
-  const searchRef=useRef<HTMLInputElement>(null),uploadToggle=useRef<HTMLButtonElement>(null);
+  const searchRef=useRef<HTMLInputElement>(null),uploadToggle=useRef<HTMLButtonElement>(null),detailHeading=useRef<HTMLHeadingElement>(null),priorCard=useRef<HTMLElement|null>(null);
   const busy=uploadBusy||selectBusy||retireBusy;
   const searchId=useId(),statusId=useId();
   useEffect(()=>{onBusyChange?.(busy);},[busy,onBusyChange]);
@@ -136,7 +136,17 @@ function MediaBrowser({picker=false,value,onSelect,onCancel,onBusyChange}:Browse
     return()=>ctrl.abort();
   },[picker,value]);
   function patch(change:Partial<MediaQuery>){setNotice('');setQuery(old=>({...old,...change,page:change.page??1,status:picker?'active':change.status??old.status}));}
-  function choose(item:MediaItem){if(busy||picker&&item.retired)return;selectionTouched.current=true;setProblem('');setSelected(item);}
+  function choose(item:MediaItem){
+    if(busy||picker&&item.retired)return;
+    selectionTouched.current=true;setProblem('');setSelected(item);
+    if(!picker&&window.matchMedia('(max-width:768px)').matches){
+      priorCard.current=captureMediaFocus();
+      requestAnimationFrame(()=>{detailHeading.current?.focus({preventScroll:true});detailHeading.current?.scrollIntoView({block:'start'});});
+    }
+  }
+  function backToImages(){const target=priorCard.current?.isConnected?priorCard.current:searchRef.current;
+    target?.focus({preventScroll:true});target?.scrollIntoView({block:'nearest'});
+  }
   async function confirmSelection(){
     if(!onSelect||!selected||selected.retired||busy)return;
     const ctrl=new AbortController();selectionRequest.current=ctrl;setSelectBusy(true);setProblem('');
@@ -196,7 +206,7 @@ function MediaBrowser({picker=false,value,onSelect,onCancel,onBusyChange}:Browse
         {!loading&&!error&&pagination&&pagination.total>0&&<div className="media-pagination"><label>Images per page <select className="studio-select" aria-label="Images per page" value={query.per_page} disabled={busy} onChange={e=>patch({per_page:Number(e.currentTarget.value)})}>{[10,25,50,100].map(n=><option key={n}>{n}</option>)}</select></label>
           <button type="button" className="studio-button" disabled={busy||pagination.page<=1} onClick={()=>patch({page:pagination.page-1})}>Previous</button><span>Page {pagination.page} of {pagination.last_page}</span><button type="button" className="studio-button" disabled={busy||pagination.page>=pagination.last_page} onClick={()=>patch({page:pagination.page+1})}>Next</button></div>}
       </div>
-      {selected&&<AssetDetails item={selected} canRetire={canRetire} onRetire={()=>{if(!busy)setRetireOpen(true);}}/>}
+      {selected&&<AssetDetails item={selected} canRetire={canRetire} headingRef={detailHeading} onBack={!picker?backToImages:undefined} onRetire={()=>{if(!busy)setRetireOpen(true);}}/>}
     </div>
     {picker&&<footer className="media-picker-footer"><p aria-live="polite">{selected?'Selected: '+selected.title:'Choose one ready image.'}</p>
       <div><button type="button" className="studio-button" disabled={busy} onClick={onCancel}>Cancel</button><button type="button" className="kern-admin-primary media-primary" disabled={!selected||selected.retired||busy} onClick={()=>void confirmSelection()}>{selectBusy?'Verifying image…':'Select image'}</button></div></footer>}
