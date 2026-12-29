@@ -21,6 +21,7 @@ import '@wordpress/block-library/build-style/paragraph/editor.css';
 import '@wordpress/block-library/build-style/heading/style.css';
 import '@wordpress/block-library/build-style/image/style.css';
 import '@wordpress/block-library/build-style/image/editor.css';
+import '@wordpress/block-library/build-style/gallery/editor.css';
 import '@wordpress/block-library/build-style/group/style.css';
 import '@wordpress/block-library/build-style/group/editor.css';
 import '@wordpress/block-library/build-style/list/style.css';

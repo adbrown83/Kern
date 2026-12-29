@@ -113,6 +113,11 @@ final class SiteSnapshot
                 $snapshot['schema_version']=3;
                 $snapshot['media']=MediaAssetPolicy::assertSelected($media,$refs);
             }
+            $styles=BlockStyles::forBodies(array_column($items,'body'));
+            if ($styles!==[]) {
+                if ($snapshot['schema_version']!==3) $this->invalid('theme_version','Gallery requires an approved themed managed-media snapshot.');
+                $snapshot['block_styles']=$styles;
+            }
         } catch (RenderValidationException $e) { $this->invalid('selection',$e->getMessage()); }
         return $snapshot;
     }

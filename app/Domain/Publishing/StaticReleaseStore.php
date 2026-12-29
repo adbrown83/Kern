@@ -129,6 +129,11 @@ final class StaticReleaseStore
                 $cssPath = BlockRenderer::stylesheetPath($trustedThemeCss);
                 $assetHashes[$cssPath] = hash('sha256', $trustedThemeCss);
                 $artifacts[ltrim($cssPath, '/')] = $trustedThemeCss;
+                foreach ($plan['block_styles']??[] as $record) {
+                    $path=$record['path'];
+                    if (!isset($artifacts[ltrim($path,'/')])||hash('sha256',$artifacts[ltrim($path,'/')])!==$record['sha256']) throw new RenderValidationException('invalid_block_styles','Frozen core stylesheet bytes mismatch.');
+                    $assetHashes[$path]=$record['sha256'];
+                }
                 foreach ($mediaBytesByPath as $path => $bytes) {
                     $relative = ltrim($path, '/');
                     if (array_key_exists($relative, $artifacts)) {
@@ -582,6 +587,14 @@ final class StaticReleaseStore
         } else {
             foreach ($manifest['asset_sha256'] as $path=>$hash) if (str_starts_with($path,'/media/')) throw new \RuntimeException('Registered media requires v3 metadata.');
         }
+        $blockStyles=$manifest['block_styles']??[];
+        if (!is_array($blockStyles)||($blockStyles!==[]&&array_keys($blockStyles)!==['gallery'])) throw new \RuntimeException('Invalid core stylesheet manifest.');
+        foreach ($blockStyles as $record) {
+            if (!is_array($record)||count($record)!==3||($record['version']??null)!==1||!is_string($record['sha256']??null)
+                ||!preg_match('/\A[a-f0-9]{64}\z/D',$record['sha256'])||($record['path']??null)!=='/assets/kern-gallery-'.$record['sha256'].'.css'
+                ||($manifest['snapshot_schema_version']??null)!==3||($manifest['asset_sha256'][$record['path']]??null)!==$record['sha256']) throw new \RuntimeException('Core stylesheet asset and manifest disagree.');
+        }
+        foreach ($manifest['asset_sha256'] as $path=>$digest) if (str_starts_with($path,'/assets/kern-gallery-')&&($blockStyles['gallery']['path']??null)!==$path) throw new \RuntimeException('Unexpected core stylesheet asset.');
         sort($expected, SORT_STRING);
         $declared = array_keys($manifest['artifact_sha256']);
         sort($declared, SORT_STRING);

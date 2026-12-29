@@ -5,6 +5,7 @@
 import React,{useCallback,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {createBlock,serialize} from '@wordpress/blocks';
+import {addFilter} from '@wordpress/hooks';
 import {FixtureEditor} from '../../resources/js/kern/FixtureEditor';
 import {expandedFixtureMarkup,fixtureMarkup,emptyParagraphMarkup,equalColumnsMarkup,inspectMarkup,layoutFixtureMarkup,partFixtureMarkup} from '../../resources/js/kern/fixture';
 import '@wordpress/components/build-style/style.css';
@@ -16,6 +17,7 @@ import '@wordpress/block-library/build-style/paragraph/editor.css';
 import '@wordpress/block-library/build-style/heading/style.css';
 import '@wordpress/block-library/build-style/image/style.css';
 import '@wordpress/block-library/build-style/image/editor.css';
+import '@wordpress/block-library/build-style/gallery/editor.css';
 import '@wordpress/block-library/build-style/group/style.css';
 import '@wordpress/block-library/build-style/group/editor.css';
 import '@wordpress/block-library/build-style/list/style.css';
@@ -81,6 +83,27 @@ function Harness(){
     <label htmlFor="canonical">Working canonical body</label><textarea id="canonical" readOnly value={dirtyBody} rows={6}/>
   </div>;
 }
+// Isolated test-only reproduction of the original stock Gallery picker
+// callback. Native MediaReplaceFlow supplies its actual onSelect closure;
+// a synthetic ordered media selection invokes it through the real menu.
+// This is deliberately NOT used by the product adapter or its acceptance.
+if(query.get('stockGalleryProbe')==='1'){
+  let stockSelect:((items:unknown[])=>void)|undefined;
+  addFilter('editor.MediaReplaceFlow','quill/stock-gallery-order-probe',(Original:React.ComponentType<Record<string,unknown>>)=>
+    function ProbeCapture(props:Record<string,unknown>){
+      if(props.multiple&&typeof props.onSelect==='function')stockSelect=props.onSelect as (items:unknown[])=>void;
+      return <Original {...props}/>;
+    },20);
+  addFilter('editor.MediaUpload','quill/stock-gallery-order-probe',(Original:React.ComponentType<Record<string,unknown>>)=>
+    function ProbeSelection(props:Record<string,unknown>){
+      const selected=(window as unknown as {__quillStockGalleryProbe?:unknown[]}).__quillStockGalleryProbe;
+      if(props.multiple&&stockSelect&&selected&&typeof props.render==='function'){
+        const render=props.render as (v:{open:()=>void})=>React.ReactNode;
+        return <>{render({open:()=>stockSelect?.(selected)})}</>;
+      }
+      return <Original {...props}/>;
+    },20);
+}
 Object.assign(window,{quillAcceptance:{
   fixtures:defaults,
   siteContext:ctx,
@@ -89,6 +112,7 @@ Object.assign(window,{quillAcceptance:{
     ...keys.map(key=>createBlock('kern/field',{key})),
     createBlock('kern/content'),createBlock('core/paragraph',{content:'Developer-defined layout note.'}),createBlock('kern/part',{id:'footer'})
   ]),
+  nativeGalleryMarkup:(attrs:Record<string,unknown>,children:Record<string,unknown>[])=>serialize([createBlock('core/gallery',attrs,children.map(a=>createBlock('core/image',a)))]),
   nativeImageMarkup:(attrs:Record<string,unknown>)=>serialize([createBlock('core/image',attrs)]),
   inspectContract:(markup:string,contract:Parameters<typeof inspectMarkup>[1])=>{const r=inspectMarkup(markup,contract);return {isValid:r.isValid,issue:r.issue,serialized:r.serialized}},
   inspectLayout:(markup:string,kind:'content'|'template'|'part')=>{const r=inspectMarkup(markup,{mode:kind,layoutFields,layoutParts,layoutEntryId:kind==='part'?'header':undefined});return {isValid:r.isValid,issue:r.issue,serialized:r.serialized}},

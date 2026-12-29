@@ -1,9 +1,11 @@
 import {installManagedImageAdapters} from './managedImageEditor';
 import {isManagedImagePath,validImageAlt,validImageCaption,validImagePresentation,imagePresentationKeys} from './imageContract';
+import {validGalleryAttributes,MAX_GALLERY_IMAGES} from './galleryContract';
 import { registerLayoutBlocks, permittedLayoutBlocks, type LayoutContract } from './layoutBlocks';
 import { createBlock, parse, serialize, setDefaultBlockName, setGroupingBlockName, setUnregisteredTypeHandlerName, unregisterBlockVariation } from '@wordpress/blocks';
 import { init as initParagraph } from '@wordpress/block-library/build-module/paragraph/index.mjs';
 import { init as initHeading } from '@wordpress/block-library/build-module/heading/index.mjs';
+import { init as initGallery } from '@wordpress/block-library/build-module/gallery/index.mjs';
 import { init as initImage } from '@wordpress/block-library/build-module/image/index.mjs';
 import { init as initGroup } from '@wordpress/block-library/build-module/group/index.mjs';
 import { init as initMissing } from '@wordpress/block-library/build-module/missing/index.mjs';
@@ -18,7 +20,7 @@ import { init as initQuote } from '@wordpress/block-library/build-module/quote/i
 import { init as initSeparator } from '@wordpress/block-library/build-module/separator/index.mjs';
 import { init as initSpacer } from '@wordpress/block-library/build-module/spacer/index.mjs';
 
-export const allowedBlockTypes = ['core/paragraph', 'core/heading', 'core/image', 'core/group', 'core/list', 'core/list-item', 'core/buttons', 'core/button', 'core/columns', 'core/column', 'core/quote', 'core/separator', 'core/spacer'] as const;
+export const allowedBlockTypes = ['core/paragraph', 'core/heading', 'core/image', 'core/gallery', 'core/group', 'core/list', 'core/list-item', 'core/buttons', 'core/button', 'core/columns', 'core/column', 'core/quote', 'core/separator', 'core/spacer'] as const;
 export const fixtureImage = '/fixtures/kern-sample.png';
 export const fixtureAlt = 'A simple yellow kernel illustration';
 
@@ -27,7 +29,7 @@ export function initialize() {
   if (initialized) return;
   // The package README explicitly documents per-block index.mjs init imports.
   installManagedImageAdapters();
-  initParagraph(); initHeading(); initImage(); initGroup(); initMissing();
+  initParagraph(); initHeading(); initImage(); initGallery(); initGroup(); initMissing();
   initList(); initListItem(); initButtons(); initButton(); initColumns(); initColumn(); initQuote(); initSeparator(); initSpacer();
   // Only constrained Group is in Kern's canonical renderer contract.
   // Remove native alternate layouts from the newly visible inserter.
@@ -164,6 +166,9 @@ function blockIssue(block: Block, parent: string|undefined, contract:LayoutContr
          (contract.managedMedia===true&&contract.mode==='content'&&isManagedImagePath(a.url)&&Number.isSafeInteger(a.id)&&Number(a.id)>0&&validImageAlt(a.alt,a.isDecorative===true)&&validImageCaption(a.caption,a.isDecorative===true)&&validImagePresentation(a))) && (a.sizeSlug===undefined||a.sizeSlug==='full') &&
         (a.linkDestination===undefined||a.linkDestination==='none') &&
         (a.isDecorative===undefined||typeof a.isDecorative==='boolean') && leaf(); break;
+    case 'core/gallery':
+      supported=contract.managedMedia===true&&contract.mode==='content'&&validGalleryAttributes(a)&&
+        children.length>=1&&children.length<=MAX_GALLERY_IMAGES&&children.every(c=>c.name==='core/image'&&isManagedImagePath(c.attributes.url)); break;
     case 'core/group':
       supported=only(a,['tagName','layout']) && (a.tagName===undefined||a.tagName==='div') && constrainedLayout(a.layout) && container(); break;
     case 'core/list':

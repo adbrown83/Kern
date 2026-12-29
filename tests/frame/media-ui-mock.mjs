@@ -189,6 +189,46 @@ try{
   await page.getByRole('button',{name:'Open picker from closing menu',exact:true}).click();
   await dialog.waitFor();await page.keyboard.press('Escape');
   await page.waitForFunction(()=>document.activeElement?.textContent==='Contextual fallback');
+  await page.setViewportSize({width:320,height:780});
+  await page.getByRole('button',{name:'Open multi picker',exact:true}).click();
+  const multi=page.getByRole('dialog',{name:'Choose images'});await multi.waitFor();
+  const queue=multi.getByRole('region',{name:'Selected images'});await queue.waitFor();
+  await multi.getByRole('button',{name:'Select Image 125',exact:true}).click();
+  await multi.getByRole('button',{name:'Next',exact:true}).click();
+  await multi.getByRole('button',{name:'Select Image 100',exact:true}).click();
+  await multi.getByLabel('Search media',{exact:true}).fill('Image 011');
+  await multi.getByRole('button',{name:'Search',exact:true}).click();
+  await multi.getByRole('button',{name:'Select Image 011',exact:true}).click();
+  assert.deepEqual(await queue.locator('.media-order-name').allTextContents(),['Image 125','Image 100','Image 011']);
+  // Native focusable controls are real buttons, never drag-only.
+  const earlier=queue.getByRole('button',{name:'Move Image 011 earlier',exact:true});await earlier.focus();await page.keyboard.press('Enter');
+  assert.deepEqual(await queue.locator('.media-order-name').allTextContents(),['Image 125','Image 011','Image 100']);
+  await queue.getByRole('button',{name:'Remove Image 100',exact:true}).click();
+  await page.getByRole('dialog',{name:'Choose images'}).getByRole('button',{name:'Select 2 images',exact:true}).waitFor();
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth&&document.body.scrollWidth<=innerWidth));
+  await shot('gallery-picker-mobile');
+  records.get(125).retired=true;
+  await multi.getByRole('button',{name:'Select 2 images',exact:true}).click();
+  await multi.getByText(/no longer available for new use and was removed/).waitFor();
+  assert.equal(await page.getByText(/^New image IDs:/).count(),0);
+  await multi.getByRole('button',{name:'Select 1 image',exact:true}).click();
+  await page.getByText('New image IDs: 11',{exact:true}).waitFor();
+  await page.waitForFunction(()=>document.activeElement?.textContent==='Open multi picker');
+  // Existing duplicate and retired IDs count toward capacity but must never
+  // be submitted as new assets. No old child/reorder behavior in this mock.
+  await page.getByRole('button',{name:'Append gallery images',exact:true}).click();
+  await multi.waitFor();await queue.getByText(/10 existing images stay in their current order/).waitFor();
+  async function searchPick(title){await multi.getByLabel('Search media',{exact:true}).fill(title);await multi.getByRole('button',{name:'Search',exact:true}).click();return multi.getByRole('button',{name:'Select '+title,exact:true});}
+  assert(await (await searchPick('Image 003')).isDisabled());
+  await (await searchPick('Image 012')).click();await (await searchPick('Image 013')).click();
+  assert(await (await searchPick('Image 014')).isDisabled());
+  await multi.getByRole('button',{name:'Add 2 images',exact:true}).click();
+  await page.getByText('New image IDs: 12, 13',{exact:true}).waitFor();
+  await page.waitForFunction(()=>document.activeElement?.textContent==='Append gallery images');
+  await page.getByRole('button',{name:'Append gallery images',exact:true}).click();
+  await multi.waitFor();await (await searchPick('Image 014')).click();
+  await page.keyboard.press('Escape');await page.waitForFunction(()=>document.activeElement?.textContent==='Append gallery images');
+  await page.getByText('New image IDs: 12, 13',{exact:true}).waitFor();
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
-  console.log('PASS media synthetic browser: 125-record paging/search/grid/list, current configured limits checked before POST and malformed list/direct config rejected, distinct upstream HTTP 413, actual multipart XHR success/reject/dedup/uncertain refresh, retirement & role, strict path and exact original/companion DTO rejection, primary-only small image, active-only picker with retired race refusal, exact selection + parent/iframe focus restoration and connected-hidden trigger fallback, 390px reflow and details focus/return. Native Gutenberg integration and real media storage/renderer remain independent gate.');
+  console.log('PASS media synthetic browser: 125-record paging/search/grid/list, current configured limits checked before POST and malformed list/direct config rejected, distinct upstream HTTP 413, actual multipart XHR success/reject/dedup/uncertain refresh, retirement & role, strict path and exact original/companion DTO rejection, primary-only small image, active-only picker with retired race refusal, exact selection + parent/iframe focus restoration and connected-hidden trigger fallback, 390px reflow and details focus/return, ordered Gallery selections across paging/search, keyboard reorder/removal, stale retirement all-or-nothing, duplicate existing count, max cap, 320px reflow, append-only callback and cancel focus. Native Gutenberg integration and real media storage/renderer remain independent gate.');
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}

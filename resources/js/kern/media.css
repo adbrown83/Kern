@@ -52,3 +52,13 @@
 @media(prefers-reduced-motion:reduce){.kern-media-dialog *{scroll-behavior:auto!important;transition:none!important}}
 
 .media-detail-heading{display:flex;align-items:start;justify-content:space-between;gap:.5rem}.media-detail-back{display:none}@media(max-width:768px){.media-detail-back{display:inline-flex;min-height:44px}.media-detail-heading h2{scroll-margin-top:.75rem}}
+
+/* Ordered selections use the existing picker, rather than a second modal. */
+.media-ordered-selection{padding:.65rem .8rem;margin-bottom:1rem;border:1px solid var(--kern-ui-line);border-radius:.45rem;background:var(--kern-ui-surface);min-width:0}
+.media-ordered-selection h2{font-size:1rem;margin:0 0 .25rem}
+.media-ordered-selection p{margin:.25rem 0}
+.media-ordered-selection ol{padding-left:1.4rem;margin:.5rem 0 0}
+.media-ordered-selection li{padding:.35rem 0;border-top:1px solid var(--kern-ui-line);overflow-wrap:anywhere}
+.media-order-name{font-size:.875rem;font-weight:650}
+.media-order-actions{display:flex;flex-wrap:wrap;gap:.35rem;margin:.35rem 0}
+.media-order-actions button{min-height:44px}

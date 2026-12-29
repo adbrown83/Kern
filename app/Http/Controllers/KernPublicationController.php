@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Domain\Publishing\BlockRenderer;
+use App\Domain\Publishing\BlockStyles;
 use App\Domain\Publishing\PublicationService;
 use App\Domain\Publishing\RenderValidationException;
 use Illuminate\Http\JsonResponse;
@@ -48,6 +49,18 @@ final class KernPublicationController extends Controller
         $item = $this->pages->item($page);
         Gate::authorize('kern.view-page', $item);
         return response()->json($this->publication->status($page, strtolower($requestId)));
+    }
+
+    /** Content-addressed, approved core CSS only; never a raw file path. */
+    public function galleryStylesheet(string $hash): Response
+    {
+        $style=BlockStyles::gallery();
+        abort_unless(hash_equals($style['sha256'],$hash),404);
+        return response($style['bytes'],200,[
+            'Content-Type'=>'text/css; charset=UTF-8',
+            'Cache-Control'=>'public, max-age=31536000, immutable',
+            'X-Content-Type-Options'=>'nosniff',
+        ]);
     }
 
     public function theme(string $hash): Response

@@ -121,6 +121,61 @@ final class KernMediaTest extends TestCase
         $this->assertSame($updated['draft']['id'],DB::table('content_items')->where('id',$created['id'])->value('draft_revision_id'));
         $this->assertSame($beforeRevisions+1,DB::table('content_revisions')->where('item_id',$created['id'])->count());
     }
+    /** Gallery occurrence order is revision-owned; only distinct approved asset bytes freeze. */
+    public function test_native_gallery_revisions_freeze_exact_asset_closure_and_core_css(): void
+    {
+        $repo=app(MediaRepository::class); $processor=app(ImageProcessor::class);
+        $a=$repo->import($processor->process($this->png(640,320,0x3d7152)),'First gallery raster','First default',$this->actor())['item'];
+        $b=$repo->import($processor->process($this->png(960,480,0x255b83)),'Second gallery raster','Second default',$this->actor())['item'];
+        $private=$repo->import($processor->process($this->png(12,12,0x935122)),'Unselected raster','Private default',$this->actor())['item'];
+        $this->actingAs(\App\Models\User::query()->where('email','editor@kern.test')->firstOrFail());
+        $fixture=function(string $name) use($a,$b):string {
+            $body=file_get_contents(base_path('contracts/fixtures/kern-gallery-'.$name.'.html'));
+            $this->assertIsString($body);
+            $first='5f850cb9de1cb25c34561b1cafebe022fcea2b23299de8fc839aea189ddaf45e';
+            $second='2459cc10f911534dcf3f5147203beb3c2ca9e43a02eb513fcc923f9123f82df1';
+            return strtr($body,[
+                '/media/'.$first.'/'.$first.'.png'=>$a['src'],
+                '/media/'.$second.'/'.$second.'.png'=>$b['src'],
+                '"id":42'=>'"id":'.$a['id'],'wp-image-42'=>'wp-image-'.$a['id'],
+                '"id":77'=>'"id":'.$b['id'],'wp-image-77'=>'wp-image-'.$b['id'],
+            ]);
+        };
+        $body=$fixture('threeRepeat'); $next=$fixture('cropPosition');
+        $created=$this->postJson('/api/v1/content',['type'=>'page','title'=>'Ordered Gallery','path'=>'/guard-native-gallery','body'=>$body,'fields'=>[],'contract_version'=>1])->assertCreated()->assertJsonPath('draft.body',$body)->json();
+        $map=$repo->mapForBodies([$body]); $bytes=$repo->bytesForMap($map);
+        $ids=array_unique(array_column(array_filter($map,fn($path)=>str_starts_with($path,'/media/'),ARRAY_FILTER_USE_KEY),'id'));
+        sort($ids); $expected=[$a['id'],$b['id']]; sort($expected);
+        $this->assertSame($expected,$ids);
+        $this->assertArrayNotHasKey($private['src'],$map);
+        $this->assertSame($map,$repo->mapForBodies([$next]));
+        $this->assertSame($bytes,$repo->bytesForMap($repo->mapForBodies([$next])));
+        $styles=\App\Domain\Publishing\BlockStyles::forBodies([$body]);
+        $this->assertSame($styles,\App\Domain\Publishing\BlockStyles::validate($styles,[$next]));
+        $this->assertSame([],\App\Domain\Publishing\BlockStyles::forBodies(['<!-- wp:paragraph --><p>Simple text</p><!-- /wp:paragraph -->']));
+        $css=$styles['gallery'];
+        $this->assertSame(hash('sha256',$css['bytes']),$css['sha256']);
+        $this->get($css['path'])->assertOk()->assertHeader('Content-Type','text/css; charset=UTF-8')->assertContent($css['bytes']);
+        $this->get('/assets/kern-gallery-'.str_repeat('0',64).'.css')->assertNotFound();
+        $corrupt=$styles; $corrupt['gallery']['bytes'].=' ';
+        try {\App\Domain\Publishing\BlockStyles::validate($corrupt,[$body]);$this->fail('Changed stylesheet accepted.');}
+        catch (\App\Domain\Publishing\RenderValidationException) {$this->assertTrue(true);}
+        try {\App\Domain\Publishing\BlockStyles::validate($styles,['<!-- wp:paragraph --><p>Plain</p><!-- /wp:paragraph -->']);$this->fail('Unselected stylesheet accepted.');}
+        catch (\App\Domain\Publishing\RenderValidationException) {$this->assertTrue(true);}
+        $before=DB::table('content_revisions')->where('item_id',$created['id'])->count();
+        $save=['title'=>$created['title'],'path'=>$created['path'],'body'=>$next,'fields'=>[],'seo'=>[],'contract_version'=>1,'base_revision_id'=>$created['draft']['id']];
+        $updated=$this->postJson('/api/v1/content/'.$created['id'].'/revisions',$save)->assertCreated()->assertJsonPath('draft.body',$next)->assertJsonPath('published_revision_id',null)->json();
+        $this->assertNotSame($created['draft']['id'],$updated['draft']['id']);
+        $this->assertSame($body,DB::table('content_revisions')->where('id',$created['draft']['id'])->value('body'));
+        $this->assertSame($before+1,DB::table('content_revisions')->where('item_id',$created['id'])->count());
+        $this->assertSame($a,$repo->show($a['id'])); $this->assertSame($b,$repo->show($b['id']));
+        $save['base_revision_id']=$updated['draft']['id'];
+        $save['body']=str_replace($a['src'],$private['src'],$next);
+        $this->postJson('/api/v1/content/'.$created['id'].'/revisions',$save)->assertUnprocessable()->assertJsonValidationErrors('body');
+        $this->assertSame($updated['draft']['id'],DB::table('content_items')->where('id',$created['id'])->value('draft_revision_id'));
+        $this->assertSame($before+1,DB::table('content_revisions')->where('item_id',$created['id'])->count());
+    }
+
     public function test_configured_upload_limits_are_exact_lower_only_and_fail_closed(): void
     {
         $defaults=config('kern.media_limits');
