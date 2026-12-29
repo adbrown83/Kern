@@ -10,9 +10,26 @@ This is an installation-local library for ordinary native Gutenberg Image blocks
 - Normalize orientation, strip metadata, convert to sRGB/8-bit and keep source format; quality 88 for JPEG/WebP. Generate 320/768/1280-pixel width renditions strictly smaller than the normalized original, preserving proportion without upscale. Store exact bytes, SHA-256, MIME and dimensions in immutable PostgreSQL rows. Byte-identical normalized original returns the existing numeric asset ID and metadata, including retired state. A separate original may share a rendition blob without sharing its URL namespace or asset identity.
 - Approved source URL: `/media/<normalized-original-sha256>/<exact-byte-sha256>.<png|jpg|webp>`. Both digests must match a registry membership relation. The private app serves authorized editor bytes; the separate public origin serves only exact copied artifacts in the active release. No general public upload directory. Library is bounded at 500 asset records and 256 MiB distinct blob bytes; a release may contain at most 256 selected image files and 64 MiB of image bytes. Storage is a bounded transactional prototype, not a production object-store implementation. Retirement hides an item from active picking and never destroys existing references, history or bytes.
 
+
+### Installation-configurable upload intake
+
+Set the exact positive decimal integer limits in the installation's `.env`:
+
+```dotenv
+KERN_MEDIA_MAX_UPLOAD_BYTES=8388608
+KERN_MEDIA_MAX_DIMENSION=4096
+KERN_MEDIA_MAX_PIXELS=16777216
+```
+
+These are the verified hard defaults (8 MiB of submitted bytes, either side up to 4,096 pixels and up to 16,777,216 pixels total). Lower any limit; a zero, negative, fractional, malformed, missing-in-configuration or above-ceiling value fails closed rather than silently raising the resource budget. A normal undeclared environment variable uses its hard default. Higher ceilings require separate decoder, storage and concurrency resource testing. Lower caps govern **new upload intake**, not existing approved raster identity, content revisions, editor preview, selected publication or historical rollback. Input bytes are checked exactly before read/decoder; dimension and total pixel limits are checked before decoding and on normalized output, and the decoder's width/height/area arguments are bounded. Normalized output remains subject to the distinct hard 8 MiB output/blob cap. Site asset count/byte and release file/byte ceilings remain unchanged.
+
+The upload UI obtains the authorized current server policy, not an editor-editable setting. `GET /api/v1/media/limits` returns the exact numeric object `{max_upload_bytes,max_dimension,max_pixels}`; list responses also contain `limits`. Clients recheck before an actual new upload. Invalid local configuration returns a generic HTTP 503 from list/limits/upload and no asset mutation; authorized existing exact media reads and publication remain available.
+
+Deployment must configure the PHP `upload_max_filesize`, PHP `post_max_size`, reverse-proxy/web-server request-body limit and any ingress cap with enough **multipart headroom** for the selected file and fields. A host/proxy-level HTTP 413 can occur before Laravel sees the file; the app's own content/limit rejection is 422. Lowering the app cap does not require increasing the host cap. After changing `.env`, refresh Laravel's configuration cache through the deployment process and restart relevant long-running workers/server processes, so the configured policy is actually active. Never raise hard safety ceilings through arbitrary environment values.
+
 ## HTTP contract
 
-All JSON endpoints require an authorized session; mutation endpoints require CSRF. `GET /api/v1/media` accepts literal bounded `q`, `status=active|retired|all`, positive `page`, `per_page=10..100`; returns `items`, `pagination:{page,per_page,total,last_page}`, `capabilities:{can_upload,can_retire}`. Page clamps to the last existing page after a removal. `POST /api/v1/media` accepts multipart `file,title,default_alt` (title 200 and alt 500 UTF-8 bytes); returns exact direct asset DTO, 201 new or 200 normalized duplicate. `GET /api/v1/media/{id}` returns exact DTO, and `POST /api/v1/media/{id}/retire` is idempotent for publisher. Stable DTO fields: numeric `id`, `title`, `default_alt`, `mime`, `width`, `height`, `original_sha256`, `src`, boolean `retired`, `created_at`, and `renditions:[{path,width,height,mime,sha256}]`. The metadata alt is an insertion suggestion only; canonical body alt is independent for each use.
+All JSON endpoints require an authorized session; mutation endpoints require CSRF. `GET /api/v1/media` accepts literal bounded `q`, `status=active|retired|all`, positive `page`, `per_page=10..100`; returns `items`, `pagination:{page,per_page,total,last_page}`, `capabilities:{can_upload,can_retire}`, and numeric `limits` object. Page clamps to the last existing page after a removal. `POST /api/v1/media` accepts multipart `file,title,default_alt` (title 200 and alt 500 UTF-8 bytes); returns exact direct asset DTO, 201 new or 200 normalized duplicate. `GET /api/v1/media/{id}` returns exact DTO, and `POST /api/v1/media/{id}/retire` is idempotent for publisher. Stable DTO fields: numeric `id`, `title`, `default_alt`, `mime`, `width`, `height`, `original_sha256`, `src`, boolean `retired`, `created_at`, and `renditions:[{path,width,height,mime,sha256}]`. The metadata alt is an insertion suggestion only; canonical body alt is independent for each use.
 
 ## Selection and publication
 
