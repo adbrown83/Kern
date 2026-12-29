@@ -17,7 +17,7 @@ type FixtureEditorProps = {
   onPersistentMarkupChange:(markup:string)=>void;
   onReady:()=>void;
   onInvalidBlocks:(invalid:boolean)=>void;
-  readOnly:boolean;siteContext?:SiteEditorContext;
+  readOnly:boolean;siteContext?:SiteEditorContext;onContextValidity?:(valid:boolean)=>void;
 };
 type Props = {
   initialPage:PageRecord;
@@ -79,13 +79,14 @@ export function AdminPage(props:Props) {
   const [reviewOpen,setReviewOpen]=useState(false);
   const [context,setContext]=useState(props.initialContext);
   const [contextLoading,setContextLoading]=useState(false);
+  const [contextVerified,setContextVerified]=useState(false);
   const [contextError,setContextError]=useState(props.loadContext&&!props.initialContext?'The saved site context could not be loaded. Your body stays editable.':'');
   const contextCtrl=useRef<AbortController|null>(null),contextRevision=useRef(s.page.draft.id);
   const loadContextRef=useRef(props.loadContext);
   async function refreshContext(revisionId=s.page.draft.id){
     const load=loadContextRef.current;if(!load)return;
     contextCtrl.current?.abort();const ctrl=new AbortController();contextCtrl.current=ctrl;
-    setContextLoading(true);setContextError('');setContext(undefined);
+    setContextLoading(true);setContextError('');setContextVerified(false);setContext(undefined);
     try{
       const result=await load(s.page.id,revisionId,ctrl.signal);
       if(!ctrl.signal.aborted)setContext(result);
@@ -101,7 +102,7 @@ export function AdminPage(props:Props) {
   const editable = s.page.capabilities?.can_edit??props.canEdit;
   const publishingAllowed = props.canPublish&&(s.page.capabilities?.can_publish??true);
   const allowSave = canSave(s,editable) && !publicationUnresolved;
-  const allowPublish = canPublish(s,publishingAllowed) && !publicationUnresolved&&(!props.loadContext||!!context&&!contextLoading);
+  const allowPublish = canPublish(s,publishingAllowed) && !publicationUnresolved&&(!props.loadContext||!!context&&!contextLoading&&contextVerified);
   const allowPreview = canPreview(s);
   const onReady = useCallback(()=>dispatch({type:'editor_ready'}),[]);
   const onInvalid = useCallback((invalid:boolean)=>dispatch({type:'editor_invalid',invalid}),[]);
@@ -205,7 +206,7 @@ export function AdminPage(props:Props) {
   const bodyEditor=<section aria-label="Page content" className="studio-canvas-frame">
     <FixtureEditor key={s.page.id} initialMarkup={initialMarkup.current}
       onPersistentMarkupChange={onMarkup} onReady={onReady} onInvalidBlocks={onInvalid}
-      readOnly={!editable} siteContext={context?.context}/>
+      readOnly={!editable} siteContext={context?.context} onContextValidity={setContextVerified}/>
   </section>;
   if(props.contentType&&props.contentTypes){
     const type=props.contentType.type;
@@ -231,8 +232,8 @@ export function AdminPage(props:Props) {
         <button className="studio-button studio-secondary" type="button" aria-expanded={inspectorOpen} aria-controls="studio-inspector" onClick={()=>setInspectorOpen(x=>!x)}>
           <StudioIcon name="details"/>Details</button>
       </div>
-      {(contextLoading||contextError)&&<div className="studio-context-notice">
-        {contextLoading?<p role="status">Loading the exact saved site context…</p>:<><p role="alert">{contextError}</p><button className="studio-button" type="button" onClick={()=>void refreshContext()}>Retry site context</button></>}
+      {(contextLoading||contextError||(!contextVerified&&editable&&!!context))&&<div className="studio-context-notice">
+        {contextLoading?<p role="status">Loading the exact saved site context…</p>:<><p role="alert">{contextError||"The exact site canvas has not been verified. Saving and exact saved-revision preview remain available; review is unavailable until the site context is verified."}</p><button className="studio-button" type="button" onClick={()=>void refreshContext()}>Retry site context</button></>}
       </div>}
       <div className={'studio-editor-grid'+(inspectorOpen?'':' studio-inspector-collapsed')}>
         <div className="studio-canvas-column">{bodyEditor}</div>
