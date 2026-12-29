@@ -150,7 +150,10 @@ final class KernMediaTest extends TestCase
                 ['max_dimension','4097'],['max_dimension','8.5'],['max_dimension',false],['max_dimension',null],
                 ['max_pixels','16777217'],['max_pixels','-1'],['max_pixels','999999999999999999'],
             ];
-            foreach ($invalid as [$key,$value]) {
+            foreach ($invalid as $index=>[$key,$value]) {
+                // Keep real per-actor rate limiting intact; split the matrix across
+                // the two explicitly authorized synthetic upload actors.
+                if ($index===7) $this->actingAs(\App\Models\User::query()->where('email','publisher@kern.test')->firstOrFail());
                 config(['kern.media_limits'=>array_replace($valid,[$key=>$value])]);
                 try {\App\Domain\Media\MediaLimits::configured();$this->fail('Invalid policy accepted.');}
                 catch (\InvalidArgumentException) {$this->assertTrue(true);}
