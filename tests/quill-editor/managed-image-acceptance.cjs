@@ -52,11 +52,11 @@ const item={id:42,title:'Kernel sample',default_alt:'A simple yellow kernel illu
   assert.ok((await canonical()).includes('alt="Per-use contextual description"'));
   await alt.fill('\u200b');assert.match(await status(),/Invalid/);
   await alt.fill('A simple yellow kernel illustration');assert.match(await status(),/Valid/);
-  assert.equal(await page.getByRole('button',{name:'Add caption',exact:true}).isVisible(),false);
+  assert.equal(await page.getByRole('button',{name:'Add caption',exact:true}).isVisible(),true);
   assert.equal(await page.getByRole('button',{name:'Link',exact:true}).isVisible(),false);
   assert.equal(await page.getByRole('button',{name:'Align block',exact:true}).isVisible(),false);
-  assert.equal(await canvas.locator('.components-resizable-box__handle').count(),0);
-  check('Actual native per-use alt editing, zero-width-only rejection and deferred controls hidden');
+  assert.equal(await canvas.locator('.components-resizable-box__handle:visible').count(),0);
+  check('Actual native per-use alt editing, zero-width-only rejection and unsupported controls hidden');
   await page.getByRole('checkbox',{name:'Mark as decorative'}).check();
   assert.equal(await canonical(),fixture('decorative'));await save();
   await page.getByRole('button',{name:'Reopen saved'}).click();

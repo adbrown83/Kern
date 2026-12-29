@@ -9,7 +9,7 @@ import { LayoutContractContext, permittedLayoutBlocks, type LayoutContract } fro
 import { protectedContext, verifiedStylesheet, type SiteEditorContext, type ThemeEditorStylesheet } from './siteContext';
 export type {SiteEditorContext,ThemeEditorStylesheet} from './siteContext';
 import {ManagedMediaContext,ManagedImageContentControls,managedMediaUpload} from './managedImageEditor';
-import {allowedImageURL} from './imageContract';
+import {allowedImageURL,managedImageRatios} from './imageContract';
 import themeCss from '../../../themes/starter/theme.css?inline';
 
 export type FixtureEditorProps = LayoutContract & {
@@ -56,7 +56,7 @@ export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady
   const stylePending=hasContextOrStyle&&styleShape&&!checked;
   const styleIssue=hasContextOrStyle&&(!styleShape||(checked&&approvedStyle.css===null));
   const allowedSettings=useMemo(()=>({...settings,allowedBlockTypes:[...allowedBlockTypes,...permittedLayoutBlocks({mode,layoutEntryId})],
-    ...(managedMedia&&!readOnly?{mediaUpload:managedMediaUpload,allowedMimeTypes:{png:'image/png',jpg:'image/jpeg',webp:'image/webp'},imageDefaultSize:'full',imageSizes:[{slug:'full',name:'Full size'}],imageEditing:false}:{})}),[mode,layoutEntryId,managedMedia,readOnly]);
+    ...(managedMedia&&!readOnly?{mediaUpload:managedMediaUpload,allowedMimeTypes:{png:'image/png',jpg:'image/jpeg',webp:'image/webp'},imageDefaultSize:'full',imageSizes:[{slug:'full',name:'Full size'}],imageEditing:false,__experimentalFeatures:{dimensions:{defaultAspectRatios:false,aspectRatios:{theme:managedImageRatios}}}}:{})}),[mode,layoutEntryId,managedMedia,readOnly]);
   // Intentionally read markup only as a mount input; parent remounts for a deliberate reopen.
   const [initial] = useState(() => inspectMarkup(initialMarkup,contract));
   const [blocks, setBlocks] = useState(initial.blocks);
@@ -185,7 +185,7 @@ export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady
         <LayoutContractContext.Provider value={contract}>
         <BlockEditorProvider value={blocks} settings={allowedSettings}
           onInput={(next) => update(next)} onChange={(next) => update(next)}>
-          <BlockCanvas height="640px" styles={[{ css },{css: `.kern-layout-slot{display:grid;gap:.35rem;padding:1rem;border:1px dashed #74837b;background:#f6f7f5;color:#172720}.kern-layout-slot small{font-size:.75em}.kern-layout-slot label{display:grid;gap:.25rem}.kern-layout-slot select{max-width:100%}[data-kern-protected]{pointer-events:none;user-select:none}`}] }>
+          <BlockCanvas height="640px" styles={[{ css },{css: `.kern-layout-slot{display:grid;gap:.35rem;padding:1rem;border:1px dashed #74837b;background:#f6f7f5;color:#172720}.kern-layout-slot small{font-size:.75em}.kern-layout-slot label{display:grid;gap:.25rem}.kern-layout-slot select{max-width:100%}[data-kern-protected]{pointer-events:none;user-select:none}.kern-content .wp-block-image .components-resizable-box__handle{display:none!important}`}] }>
             {context.sections?.header_html}
             <main className="kern-content" onKeyDownCapture={onHistoryKey} onPasteCapture={onPaste} onDropCapture={rejectExternalDrop}>
               {context.sections?.before_html}

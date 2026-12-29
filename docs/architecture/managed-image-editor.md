@@ -61,3 +61,33 @@ harness optionally enables managed body editing via QUILL_MANAGED_MEDIA=1.
 The small-image mock now follows the backend companion-only renditions
 contract (empty companions for a 64px original); it requires the paired
 Frame DTO correction.
+
+## Second image presentation gate (workstream)
+
+For approved managed Image references only, the native content inspector
+now exposes the stock dimensions slot: seven fixed aspect ratio presets
+(and Original), Cover/Contain, pixel Width and Height, and the native
+numeric focal position fields. The native caption toolbar is available
+for non-decorative managed images. No replacement block, raw CSS, arbitrary
+ratio, destructive source-image editor or free-drag resize is exposed.
+Use the stock measured pixel fields to resize; free-drag handles are not
+exposed because they can emit unsupported arbitrary aspect-ratio tokens.
+Legacy/demo and layout images retain the original constrained grammar.
+
+Bounded canonical attributes are width/height (integer 1..4096px or auto),
+aspectRatio (1, 4/3, 3/2, 16/9, 2/3, 3/4, 9/16 or auto), scale (cover
+or contain), focalPoint exact numeric x/y in [0,1] and caption (up to 2000
+UTF-8 bytes, six approved inline tags plus breaks, meaningful content,
+no links/attributes). Dormant focal attributes may survive choosing
+Original, without generating object-position CSS. The native decorative
+toggle clears the caption. Existing image bytes and other uses of the
+same immutable asset are unchanged.
+
+The actual pinned browser generator catalogue and
+tests/quill-editor/image-controls-acceptance.cjs cover native serializer
+fixtures, real aspects/fit/focal/width, actual caption edit, exact save
+and reopen, decorative/Original reset, separate same-asset presentation
+and unsafe-attribute refusals. Five groups and the previous six managed
+Image groups passed against a disposable mock media API, no external or
+WordPress network requests. Integrated publication and matched actual
+public/Canvas responsive geometry remain independent application gates.

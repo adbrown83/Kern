@@ -6,7 +6,7 @@ import {dispatch,useSelect} from '@wordpress/data';
 import {InspectorControls,store as blockEditorStore} from '@wordpress/block-editor';
 import {MediaPickerDialog,captureMediaFocus} from './MediaLibrary';
 import {readMediaItem,uploadMedia,suggestMediaTitle,type MediaItem} from './media';
-import {allowedImageURL,imageAttributeKeys,validImageAlt,isManagedImagePath} from './imageContract';
+import {allowedImageURL,imageAttributeKeys,validImageAlt,isManagedImagePath,validImageCaption,validImagePresentation,imagePresentationKeys} from './imageContract';
 
 export const ManagedMediaContext=createContext<{enabled:boolean;notice:(message:string)=>void}>({enabled:false,notice:()=>{}});
 type MediaSelection={id:number;url:string;alt:string;title:string;width:number;height:number;mime:string;type:'image';sizes:{full:{url:string;width:number;height:number}}};
@@ -61,8 +61,12 @@ function guardedImageEdit(Original:ComponentType<EditProps>){
     const media=useContext(ManagedMediaContext);
     const attrs=props.attributes??{};
     const validUrl=allowedImageURL(attrs.url,media.enabled);
+    const managed=media.enabled&&isManagedImagePath(attrs.url);
     const safeSet=(patch:Record<string,unknown>)=>{
-      if(!allowedImageURL(patch.url,media.enabled)||(patch.caption!==undefined&&patch.caption!==null&&patch.caption!=='')||(patch.linkDestination!==undefined&&patch.linkDestination!=='none')||(patch.sizeSlug!==undefined&&patch.sizeSlug!=='full')||Object.entries(patch).some(([k,v])=>v!==undefined&&v!==null&&!imageAttributeKeys.has(k)&&v!==false)){
+      const proposed={...attrs,...patch};
+      const canStyle=media.enabled&&isManagedImagePath(proposed.url);
+      const legacyCaption=patch.caption!==undefined&&patch.caption!==null&&patch.caption!=='';
+      if(!allowedImageURL(patch.url,media.enabled)||(canStyle?(!validImagePresentation(proposed)||!validImageCaption(proposed.caption,proposed.isDecorative===true)):(legacyCaption||imagePresentationKeys.some(key=>patch[key]!==undefined)))||(patch.linkDestination!==undefined&&patch.linkDestination!=='none')||(patch.sizeSlug!==undefined&&patch.sizeSlug!=='full')||Object.entries(patch).some(([k,v])=>v!==undefined&&v!==null&&!imageAttributeKeys.has(k)&&v!==false)){
         media.notice('This image control is not enabled. Choose an approved image from the media library.');return;
       }
       if(Object.hasOwn(patch,'id')&&patch.id===undefined&&isManagedImagePath(attrs.url)&&!Object.hasOwn(patch,'url')){
@@ -70,7 +74,7 @@ function guardedImageEdit(Original:ComponentType<EditProps>){
       }
       props.setAttributes(patch);
     };
-    return <Original {...props} context={{...(props.context as Record<string,unknown>|undefined),allowResize:false,imageCrop:false}} attributes={validUrl?attrs:{...attrs,url:undefined,id:undefined}} setAttributes={safeSet}/>;
+    return <Original {...props} context={{...(props.context as Record<string,unknown>|undefined),allowResize:managed,imageCrop:false}} attributes={validUrl?attrs:{...attrs,url:undefined,id:undefined}} setAttributes={safeSet}/>;
   };
 }
 let installed=false;
@@ -107,12 +111,14 @@ export function ManagedImageContentControls(){
   const {enabled}=useContext(ManagedMediaContext);
   const image=useSelect(select=>{
     const store=select(blockEditorStore),id=store.getSelectedBlockClientId();
-    return !!id&&store.getBlockName(id)==='core/image';
+    return !!id&&store.getBlockName(id)==='core/image'?store.getBlockAttributes(id):null;
   },[]);
   if(!enabled||!image)return null;
-  return <section className="kern-native-image-content-controls" aria-label="Image content settings">
-    <style>{`body:has(.kern-native-image-content-controls) [aria-label="Align block"],body:has(.kern-native-image-content-controls) [aria-label="Link"],body:has(.kern-native-image-content-controls) [aria-label="Add caption"],body:has(.kern-native-image-content-controls) [aria-label="Remove caption"]{display:none!important}`}</style>
+  const presentation=isManagedImagePath(image.url);
+  return <section id="kern-image-settings" tabIndex={-1} className={"kern-native-image-content-controls"+(presentation?' has-managed-presentation':'')} aria-label="Image content settings">
+    <style>{`body:has(.kern-native-image-content-controls) [aria-label="Align block"],body:has(.kern-native-image-content-controls) [aria-label="Link"],body:has(.kern-native-image-content-controls:not(.has-managed-presentation)) [aria-label="Add caption"],body:has(.kern-native-image-content-controls:not(.has-managed-presentation)) [aria-label="Remove caption"]{display:none!important}`}</style>
     <p>Image settings · describe this specific use or explicitly mark it decorative.</p>
     <InspectorControls.Slot group="content"/>
+    {presentation&&<><p>Presentation · crop is a per-use fit, not a change to the original image. Use pixel width and height or a preset aspect ratio. Focal point applies to this image only.</p><InspectorControls.Slot group="dimensions" label="Image presentation"/></>}
   </section>;
 }
