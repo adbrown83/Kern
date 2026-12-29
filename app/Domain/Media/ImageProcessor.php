@@ -9,15 +9,16 @@ use Symfony\Component\Process\Exception\ProcessTimedOutException;
 /** Bounded single-frame raster decoder; argv paths are generated locally. */
 final class ImageProcessor
 {
-    public const MAX_BYTES=8388608;
-    public const MAX_DIMENSION=4096;
-    public const MAX_PIXELS=16777216;
+    public const MAX_BYTES=MediaLimits::HARD_UPLOAD_BYTES;
+    public const MAX_DIMENSION=MediaLimits::HARD_DIMENSION;
+    public const MAX_PIXELS=MediaLimits::HARD_PIXELS;
     public const WIDTHS=[320,768,1280];
 
     /** @return array{primary:array,renditions:array} Sanitized bytes only. */
     public function process(string $input): array
     {
-        $meta=$this->inspect($input);
+        $limits=MediaLimits::configured();
+        $meta=$this->inspect($input,$limits);
         $coder=$meta['coder'];
         $dir=sys_get_temp_dir().'/kern-media-'.bin2hex(random_bytes(16));
         if (!mkdir($dir,0700)) throw new \RuntimeException('Unable to create private image processing directory.');
@@ -26,16 +27,16 @@ final class ImageProcessor
             if (file_put_contents($in,$input,LOCK_EX)!==strlen($input)) throw new \RuntimeException('Unable to stage raster.');
             chmod($in,0600);
             // The decoder cannot use an uploaded name as an option/coder or path.
-            $this->singleFrame($dir,$coder,$in,$meta);
-            $this->convert($dir,$coder,$in,$primaryPath,null,true);
-            $primary=$this->readOutput($primaryPath,$meta['mime']);
-            $this->singleFrame($dir,$coder,$primaryPath,$primary);
+            $this->singleFrame($dir,$coder,$in,$meta,$limits);
+            $this->convert($dir,$coder,$in,$primaryPath,null,true,$limits);
+            $primary=$this->readOutput($primaryPath,$meta['mime'],$limits);
+            $this->singleFrame($dir,$coder,$primaryPath,$primary,$limits);
             $renditions=[];
             foreach (self::WIDTHS as $width) {
                 if ($width >= $primary['width']) continue;
                 $out=$dir.'/rendition-'.$width;
-                $this->convert($dir,$coder,$primaryPath,$out,$width,false);
-                $record=$this->readOutput($out,$meta['mime']);
+                $this->convert($dir,$coder,$primaryPath,$out,$width,false,$limits);
+                $record=$this->readOutput($out,$meta['mime'],$limits);
                 if ($record['width']!==$width || abs($record['height']-(int)round($primary['height']*$width/$primary['width']))>1) $this->invalid('Rendition dimensions do not match original.');
                 $renditions[]=$record;
             }
@@ -49,15 +50,16 @@ final class ImageProcessor
         }
     }
 
-    private function inspect(string $bytes,?string $requiredMime=null): array
+    private function inspect(string $bytes,MediaLimits $limits,?string $requiredMime=null): array
     {
         $size=strlen($bytes);
-        if ($size<16||$size>self::MAX_BYTES) $this->invalid('Image must be a nonempty raster up to 8 MiB.');
+        $byteLimit=$requiredMime===null?$limits->maxUploadBytes:self::MAX_BYTES;
+        if ($size<16||$size>$byteLimit) $this->invalid('Image must be a nonempty raster up to '.$byteLimit.' bytes.');
         $mime=(new \finfo(FILEINFO_MIME_TYPE))->buffer($bytes);
         $info=@getimagesizefromstring($bytes);
         $allowed=['image/png'=>[IMAGETYPE_PNG,'PNG'],'image/jpeg'=>[IMAGETYPE_JPEG,'JPEG'],'image/webp'=>[IMAGETYPE_WEBP,'WEBP']];
         if (!is_string($mime)||!isset($allowed[$mime])||$info===false||$info[2]!==$allowed[$mime][0]||($requiredMime!==null&&$mime!==$requiredMime)) $this->invalid('Only genuine PNG, JPEG or WebP raster bytes are supported.');
-        if ($info[0]<1||$info[1]<1||$info[0]>self::MAX_DIMENSION||$info[1]>self::MAX_DIMENSION||$info[0]*$info[1]>self::MAX_PIXELS) $this->invalid('Image dimensions exceed 4096 pixels per side or the pixel limit.');
+        if ($info[0]<1||$info[1]<1||$info[0]>$limits->maxDimension||$info[1]>$limits->maxDimension||$info[0]*$info[1]>$limits->maxPixels) $this->invalid('Image dimensions exceed '.$limits->maxDimension.' pixels per side or '.$limits->maxPixels.' total pixels.');
         $this->validateContainer($bytes,$mime);
         return ['mime'=>$mime,'coder'=>$allowed[$mime][1],'width'=>$info[0],'height'=>$info[1],'size'=>$size];
     }
@@ -113,20 +115,20 @@ final class ImageProcessor
         return $out;
     }
 
-    private function limits(): array
+    private function limits(MediaLimits $policy): array
     {
-        return ['-limit','memory','128MiB','-limit','map','256MiB','-limit','disk','512MiB','-limit','area','16MP','-limit','width','4096','-limit','height','4096','-limit','list-length','2','-limit','thread','1','-limit','time','20'];
+        return ['-limit','memory','128MiB','-limit','map','256MiB','-limit','disk','512MiB','-limit','area',(string)$policy->maxPixels,'-limit','width',(string)$policy->maxDimension,'-limit','height',(string)$policy->maxDimension,'-limit','list-length','2','-limit','thread','1','-limit','time','20'];
     }
 
-    private function singleFrame(string $dir,string $coder,string $path,array $expected): void
+    private function singleFrame(string $dir,string $coder,string $path,array $expected,MediaLimits $policy): void
     {
-        $out=trim($this->run($dir,['identify',...$this->limits(),'-ping','-format',"%m|%w|%h|%n\n",$coder.':'.$path]));
+        $out=trim($this->run($dir,['identify',...$this->limits($policy),'-ping','-format',"%m|%w|%h|%n\n",$coder.':'.$path]));
         if (!preg_match('/\A(PNG|JPEG|WEBP)\|([0-9]+)\|([0-9]+)\|1\z/D',$out,$m)||$m[1]!==$coder||(int)$m[2]!==$expected['width']||(int)$m[3]!==$expected['height']) $this->invalid('Image must be one valid static raster frame.');
     }
 
-    private function convert(string $dir,string $coder,string $input,string $output,?int $width,bool $orient): void
+    private function convert(string $dir,string $coder,string $input,string $output,?int $width,bool $orient,MediaLimits $policy): void
     {
-        $args=[...$this->limits(),$coder.':'.$input];
+        $args=[...$this->limits($policy),$coder.':'.$input];
         if ($orient) $args[]='-auto-orient';
         array_push($args,'-strip','-colorspace','sRGB','-depth','8');
         if ($width!==null) array_push($args,'-resize',$width.'x>');
@@ -136,12 +138,12 @@ final class ImageProcessor
         $this->run($dir,$args);
     }
 
-    private function readOutput(string $path,string $mime): array
+    private function readOutput(string $path,string $mime,MediaLimits $policy): array
     {
         if (!is_file($path)||is_link($path)||filesize($path)>self::MAX_BYTES) $this->invalid('Decoded rendition exceeds the output limit.');
         $data=file_get_contents($path,false,null,0,self::MAX_BYTES+1);
         if (!is_string($data)) $this->invalid('Decoded rendition missing.');
-        $meta=$this->inspect($data,$mime);
+        $meta=$this->inspect($data,$policy,$mime);
         unset($meta['coder']);
         return $meta+['sha256'=>hash('sha256',$data),'bytes'=>$data];
     }

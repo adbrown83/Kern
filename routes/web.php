@@ -23,6 +23,7 @@ Route::middleware(NoStore::class)->group(function (): void {
         });
         Route::prefix('/api/v1/media')->group(function ():void {
             Route::get('/',[KernMediaController::class,'index']);
+            Route::get('/limits',[KernMediaController::class,'limits']);
             Route::post('/',[KernMediaController::class,'upload'])->middleware('throttle:12,1');
             Route::get('/{id}',[KernMediaController::class,'show'])->where('id','[1-9][0-9]{0,15}');
             Route::post('/{id}/retire',[KernMediaController::class,'retire'])->where('id','[1-9][0-9]{0,15}');

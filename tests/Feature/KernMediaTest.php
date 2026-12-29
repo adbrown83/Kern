@@ -121,4 +121,46 @@ final class KernMediaTest extends TestCase
         $this->assertSame($updated['draft']['id'],DB::table('content_items')->where('id',$created['id'])->value('draft_revision_id'));
         $this->assertSame($beforeRevisions+1,DB::table('content_revisions')->where('item_id',$created['id'])->count());
     }
+    public function test_configured_upload_limits_are_exact_lower_only_and_fail_closed(): void
+    {
+        $defaults=config('kern.media_limits');
+        $this->assertSame(['max_upload_bytes'=>8388608,'max_dimension'=>4096,'max_pixels'=>16777216],\App\Domain\Media\MediaLimits::configured()->resource());
+        $this->actingAs(\App\Models\User::query()->where('email','editor@kern.test')->firstOrFail());
+        $png=$this->png(8,6,0x145678);
+        $file=fn()=>\Illuminate\Http\UploadedFile::fake()->createWithContent('synthetic.png',$png);
+        $upload=fn()=>$this->post('/api/v1/media',['title'=>'Configured limit','default_alt'=>'','file'=>$file()],['Accept'=>'application/json']);
+        try {
+            $valid=['max_upload_bytes'=>(string)strlen($png),'max_dimension'=>'8','max_pixels'=>'48'];
+            config(['kern.media_limits'=>$valid]);
+            $expected=['max_upload_bytes'=>strlen($png),'max_dimension'=>8,'max_pixels'=>48];
+            $this->getJson('/api/v1/media/limits')->assertOk()->assertExactJson($expected);
+            $this->getJson('/api/v1/media')->assertOk()->assertJsonPath('limits',$expected);
+            $asset=$upload()->assertCreated()->json();
+            $this->assertSame(1,DB::table('media_assets')->count());
+            foreach (['max_upload_bytes'=>(string)(strlen($png)-1),'max_dimension'=>'7','max_pixels'=>'47'] as $key=>$value) {
+                config(['kern.media_limits'=>array_replace($valid,[$key=>$value])]);
+                $upload()->assertUnprocessable()->assertJsonValidationErrors('file');
+                try {app(ImageProcessor::class)->process($png);$this->fail('Decoder accepted over configured limit.');}
+                catch (ValidationException) {$this->assertTrue(true);}
+                $this->assertSame(1,DB::table('media_assets')->count());
+                $this->getJson('/api/v1/media/'.$asset['id'])->assertOk()->assertJsonPath('original_sha256',$asset['original_sha256']);
+            }
+            $invalid=[
+                ['max_upload_bytes','0'],['max_upload_bytes','8388609'],['max_upload_bytes','1e3'],['max_upload_bytes',' 1024'],
+                ['max_dimension','4097'],['max_dimension','8.5'],['max_dimension',false],['max_dimension',null],
+                ['max_pixels','16777217'],['max_pixels','-1'],['max_pixels','999999999999999999'],
+            ];
+            foreach ($invalid as [$key,$value]) {
+                config(['kern.media_limits'=>array_replace($valid,[$key=>$value])]);
+                try {\App\Domain\Media\MediaLimits::configured();$this->fail('Invalid policy accepted.');}
+                catch (\InvalidArgumentException) {$this->assertTrue(true);}
+                $this->getJson('/api/v1/media/limits')->assertStatus(503);
+                $this->getJson('/api/v1/media')->assertStatus(503);
+                $upload()->assertStatus(503);
+                $this->assertSame(1,DB::table('media_assets')->count());
+            }
+            // A configuration error cannot damage previously approved media.
+            $this->getJson('/api/v1/media/'.$asset['id'])->assertOk()->assertJsonPath('id',$asset['id']);
+        } finally { config(['kern.media_limits'=>$defaults]); }
+    }
 }
