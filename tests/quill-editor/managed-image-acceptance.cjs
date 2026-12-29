@@ -11,7 +11,7 @@ assert.ok(['127.0.0.1','localhost','[::1]'].includes(origin.hostname)&&origin.pa
 const fixture=name=>fs.readFileSync(path.resolve(__dirname,'../../contracts/fixtures/kern-managed-image-'+name+'.html'),'utf8');
 const hash='5f850cb9de1cb25c34561b1cafebe022fcea2b23299de8fc839aea189ddaf45e';
 const src='/media/'+hash+'/'+hash+'.png';
-const item={id:42,title:'Kernel sample',default_alt:'A simple yellow kernel illustration',mime:'image/png',width:64,height:64,src,original_sha256:hash,renditions:[{path:src,width:64,height:64,mime:'image/png',sha256:hash}],retired:false,created_at:'2026-12-29T00:00:00Z'};
+const item={id:42,title:'Kernel sample',default_alt:'A simple yellow kernel illustration',mime:'image/png',width:64,height:64,src,original_sha256:hash,renditions:[],retired:false,created_at:'2026-12-29T00:00:00Z'};
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.QUILL_CHROMIUM_PATH||undefined,args:['--no-sandbox']});
  const ctx=await browser.newContext({viewport:{width:1440,height:1050}});

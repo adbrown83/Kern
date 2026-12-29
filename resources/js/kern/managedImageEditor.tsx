@@ -47,6 +47,14 @@ function KernMediaUpload(props:PickerProps){
 function noRemoteURL(Original:ComponentType<Record<string,unknown>>){
   return function KernManagedMediaOnly(props:Record<string,unknown>){return <Original {...props} onSelectURL={undefined}/>};
 }
+function managedPlaceholder(Original:ComponentType<Record<string,unknown>>){
+  // Stock MediaPlaceholder still renders its DropZone when media buttons
+  // are disabled for an existing image. Keep empty-block upload/drop and
+  // explicit Replace, but omit that extra editor-only figure child.
+  return function KernManagedPlaceholder(props:Record<string,unknown>){
+    return <Original {...props} onSelectURL={undefined} disableDropZone={!!props.disableMediaButtons||!!props.disableDropZone}/>;
+  };
+}
 type EditProps={attributes:Record<string,unknown>;setAttributes:(attrs:Record<string,unknown>)=>void;name?:string;[key:string]:unknown};
 function guardedImageEdit(Original:ComponentType<EditProps>){
   return function KernGuardedStockImage(props:EditProps){
@@ -69,7 +77,7 @@ let installed=false;
 export function installManagedImageAdapters(){
   if(installed)return;installed=true;
   addFilter('editor.MediaUpload','kern/managed-media',()=>KernMediaUpload);
-  addFilter('editor.MediaPlaceholder','kern/managed-media-url-disabled',noRemoteURL);
+  addFilter('editor.MediaPlaceholder','kern/managed-media-url-disabled',managedPlaceholder);
   addFilter('editor.MediaReplaceFlow','kern/managed-media-url-disabled',noRemoteURL);
   addFilter('editor.BlockEdit','kern/managed-image-guard',(Original:ComponentType<EditProps>)=>{
     const Guarded=guardedImageEdit(Original);

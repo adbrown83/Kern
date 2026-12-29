@@ -45,3 +45,19 @@ No gallery, SVG, animation, video, files, layout image uploads or remote
 URL handling is claimed. This first gate does not claim native image
 caption/focal/crop/aspect-ratio/resize or responsive edit/public parity;
 a second scoped media gate must address these explicitly.
+
+## Existing-image geometry correction
+
+With media upload enabled, the stock MediaPlaceholder emits a native
+DropZone even when its media buttons are disabled for a rendered Image.
+This caused an extra 31.59px figure child and altered authored columns
+geometry. The documented disableDropZone prop is now enabled only for
+these already-rendered images (while preserving any upstream disabled
+setting). Empty-image upload/drop and explicit Replace remain native.
+The actual managed editing canvas and matching public fixture column
+heights matched exactly at 1440, 1280, 768, 390 and 320px. The native
+image acceptance runner also passed all six groups again. The parity
+harness optionally enables managed body editing via QUILL_MANAGED_MEDIA=1.
+The small-image mock now follows the backend companion-only renditions
+contract (empty companions for a 64px original); it requires the paired
+Frame DTO correction.

@@ -32,7 +32,7 @@ const columns=el=>Array.from(el.children).filter(c=>c.classList.contains('wp-blo
      p.on('pageerror',e=>errors.push(String(e)));p.on('request',r=>{const u=new URL(r.url());if(u.origin!==origin.origin&&!['blob:','data:','about:'].includes(u.protocol))external.push(r.url());if(/\/wp(?:-json|-admin|\/v2)\//.test(u.pathname))external.push(u.pathname)});
    }
    await ctx.route('**/*',async route=>{const u=new URL(route.request().url());if(u.origin===origin.origin||['blob:','data:','about:'].includes(u.protocol))await route.continue();else await route.abort()});
-   await editor.goto(origin.origin+'/?mode=actualPress',{waitUntil:'networkidle'});
+   await editor.goto(origin.origin+'/?mode=actualPress'+(process.env.QUILL_MANAGED_MEDIA==='1'?'&media=1':''),{waitUntil:'networkidle'});
    const canvas=editor.frameLocator('iframe[name=editor-canvas]');
    await canvas.locator('header[data-kern-protected]').waitFor();
    assert.match(await editor.locator('#harness-status').innerText(),/Editor ready \/ Valid \/ Clean/);
