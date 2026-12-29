@@ -91,3 +91,17 @@ and unsafe-attribute refusals. Five groups and the previous six managed
 Image groups passed against a disposable mock media API, no external or
 WordPress network requests. Integrated publication and matched actual
 public/Canvas responsive geometry remain independent application gates.
+
+The independent renderer-paired native browser test
+`tests/quill-editor/image-controls-parity.cjs` passed **300** style and
+geometry comparisons across actual matched 1440/1280/768/390/320px
+viewports. It uses a disposable Press-generated body/context/media/public
+fixture directory (`QUILL_PRESS_IMAGE_FIXTURE`), built native editor
+harness (`QUILL_EDITOR_ORIGIN`), and exact public release served at
+`QUILL_PUBLIC_ORIGIN`, both loopback. The test verifies exact public HTML,
+shared stylesheet digest and digest of every mock editor media response,
+actual crop/fit/focal, responsive geometry, caption type and figure
+margins for two uses of the same asset; selected public rendition paths
+must be in the immutable approved map. No generated release or raster is
+committed here. This is standalone real-browser/Press evidence; the
+integrated application gate remains separate.
