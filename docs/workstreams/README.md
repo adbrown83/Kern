@@ -6,16 +6,17 @@ Keep team-facing handoffs factual and tied to checked-in source, versioned contr
 
 - **Phase 1 — integrated feasibility demonstrated.** Public source baseline [7cad45ab3e9ba1f7069dcf90498c7387b0e2797d](https://github.com/adbrown83/Kern/commit/7cad45ab3e9ba1f7069dcf90498c7387b0e2797d). The bounded four-block editor saved an immutable PostgreSQL revision, reopened in a fresh session, published approved static HTML/assets and retained exact static bytes when the disposable app/database stopped. [Detailed evidence](../architecture/phase1-evidence.md), [Phase 1 API](../../contracts/phase1-api.md). No production, comprehensive accessibility/security clearance, package release or performance superiority claim.
 - **Phase 2A — bounded integrated gate passed.** Expanded curated blocks; typed page/service/staff/article content; immutable route, field and SEO revisions; explicit multi-page site publishing; admin list/create/edit. Integrated real HTTP 976/976, real browser 49/49, native PostgreSQL 16 tests/345 assertions, and exact separate-origin outage checks passed. [Evidence and remaining limitations](../architecture/phase2a-evidence.md). This does not establish complete Phase 2, production readiness, or a binary/package release.
-- **Canvas design direction** is newly started and will challenge the editorial IA, interactions, visual quality and accessibility. No Canvas implementation is claimed. Frame remains the implementation workstream. Existing 2A acceptance stays unchanged.
+- **Phase 2B1 — bounded integrated gate passed.** Kern Studio list-first native editor, explicit mixed review basket, immutable theme/layout overrides/reset and exact frozen source versions; 116 actual browser, 618 themed HTTP, 612 directory HTTP, 366 generic HTTP, 21 PostgreSQL tests/512 assertions and 38 native registry checks, prior 2A HTTP regression 976 passed and static outage verified. [Evidence and limits](../architecture/phase2b1-evidence.md). Media/menu/query/form and production gates remain future work.
+- **Canvas design direction:** Kern Studio selected; [design spec](../design/studio-spec.md) and [scoped visual QA](../design/studio-qa.md). Frame implemented the shell; real fixture parity does not establish finished public theme design.
 
 | Workstream | Evidence boundary | Notes |
 | --- | --- | --- |
-| Quill | Editor and serialization fixtures; combined site acceptance separate | [Editor](quill.md) |
-| Mill | Native PostgreSQL and versioned API, real HTTP checks separate | [Backend](mill.md) |
-| Press | Isolated multi-route renderer/release and static HTTP | [Rendering](press.md) |
-| Frame | Typecheck/build, 15 admin tests, real Chromium against synthetic APIs—not real backend | [Admin](frame.md) |
+| Quill | Native editor/source canonical and actual shared theme parity integrated | [Editor](quill.md) |
+| Mill | Immutable content/theme/layout data and exact route/publication API; native and real HTTP gates | [Backend](mill.md) |
+| Press | Native frozen theme/slot renderer and coherent static release; combined gate | [Rendering](press.md) |
+| Frame | Studio list/review/editor and mobile keyboard focus; actual combined browser gate separate from mock checks | [Admin](frame.md) |
 | Guard | Independent native/real HTTP/static and real combined browser gate passed | [Acceptance](guard.md) |
-| Canvas | New design workstream; approved concepts will precede implementation | [Product/design](canvas.md) |
+| Canvas | Selected Studio direction, accessibility/design review and scoped actual visual QA | [Product/design](canvas.md) |
 | Specee | Shared baseline, interfaces, merged acceptance and limits | [Integration](specee.md) |
 
 ## Roadmap and scope

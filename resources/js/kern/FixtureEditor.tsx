@@ -1,17 +1,23 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { BlockCanvas, BlockEditorProvider, BlockList } from '@wordpress/block-editor';
 import { SlotFillProvider } from '@wordpress/components';
 import { createBlock, parse, serialize } from '@wordpress/blocks';
 import { allowedBlockTypes, compatibilityIssue, inspectMarkup } from './fixture';
 import { createHistory, recordHistory, undoHistory, redoHistory } from './editorHistory';
 import type { EditorHistory } from './editorHistory';
+import { LayoutContractContext, permittedLayoutBlocks, type LayoutContract } from './layoutBlocks';
+import { protectedContext, verifiedStylesheet, type SiteEditorContext, type ThemeEditorStylesheet } from './siteContext';
+export type {SiteEditorContext,ThemeEditorStylesheet} from './siteContext';
 import themeCss from '../../../themes/starter/theme.css?inline';
 
-export type FixtureEditorProps = {
+export type FixtureEditorProps = LayoutContract & {
+  siteContext?: SiteEditorContext;
+  layoutStylesheet?: ThemeEditorStylesheet;
   initialMarkup: string;
   onPersistentMarkupChange: (markup: string) => void;
   onReady?: () => void;
   onInvalidBlocks?: (invalid: boolean) => void;
+  onContextValidity?: (valid: boolean) => void;
   readOnly?: boolean;
 };
 
@@ -26,15 +32,40 @@ const settings = {
   // arbitrary design attributes in this deliberately constrained block set.
 };
 
-export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady, onInvalidBlocks, readOnly = false }: FixtureEditorProps) {
+export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady, onInvalidBlocks, onContextValidity, readOnly = false, mode='content',layoutFields,layoutParts,layoutEntryId,siteContext,layoutStylesheet }: FixtureEditorProps) {
+  const contract:LayoutContract={mode,layoutFields,layoutParts,layoutEntryId};
+  const sourceStyle=mode==='content'?siteContext?.stylesheet:layoutStylesheet??siteContext?.stylesheet;
+  const stylePath=sourceStyle?.path,styleHash=sourceStyle?.sha256,styleBytes=sourceStyle?.bytes;
+  const [approvedStyle,setApprovedStyle]=useState<{path:string;sha256:string;bytes:string;css:string|null}|null>(null);
+  useEffect(()=>{
+    if(stylePath===undefined||styleHash===undefined||styleBytes===undefined)return;
+    let active=true;
+    const source={path:stylePath,sha256:styleHash,bytes:styleBytes};
+    verifiedStylesheet(source).then(css=>{if(active)setApprovedStyle({...source,css})},()=>{if(active)setApprovedStyle({...source,css:null})});
+    return ()=>{active=false};
+  },[stylePath,styleHash,styleBytes]);
+  const checked=approvedStyle!==null&&approvedStyle.path===stylePath&&approvedStyle.sha256===styleHash&&approvedStyle.bytes===styleBytes;
+  const context=useMemo(()=>protectedContext(mode==='content'&&checked&&approvedStyle?.css?siteContext:undefined),[mode,siteContext,checked,approvedStyle]);
+  const css=checked?approvedStyle.css??themeCss:themeCss;
+  const styleShape=typeof stylePath==='string'&&typeof styleHash==='string'&&typeof styleBytes==='string';
+  const hasContextOrStyle=!!siteContext||!!layoutStylesheet;
+  const stylePending=hasContextOrStyle&&styleShape&&!checked;
+  const styleIssue=hasContextOrStyle&&(!styleShape||(checked&&approvedStyle.css===null));
+  const allowedSettings=useMemo(()=>({...settings,allowedBlockTypes:[...allowedBlockTypes,...permittedLayoutBlocks({mode,layoutEntryId})]}),[mode,layoutEntryId]);
   // Intentionally read markup only as a mount input; parent remounts for a deliberate reopen.
-  const [initial] = useState(() => inspectMarkup(initialMarkup));
+  const [initial] = useState(() => inspectMarkup(initialMarkup,contract));
   const [blocks, setBlocks] = useState(initial.blocks);
   const [issue,setIssue] = useState(initial.issue ?? (initial.blocks.length===0 ? 'Add at least one block before saving.' : null));
   const [pasteNotice,setPasteNotice]=useState('');
   const [history,setHistory] = useState(()=>createHistory(initialMarkup));
   const historyRef=useRef(history);
   const ready=useRef(false);
+  // The containing typed editor may gate its publication affordance on the
+  // actual verified context. Save/edit and authorized exact preview are
+  // independent. Invalidate synchronously before paint on pending/new unsafe
+  // context; never treat fallback style/body as a successful context.
+  const contextValid=mode==='content'&&!readOnly&&initial.isValid&&!!context.sections&&checked&&approvedStyle.css!==null;
+  useLayoutEffect(()=>{onContextValidity?.(contextValid);},[contextValid,siteContext,onContextValidity]);
 
   useEffect(() => {
     onInvalidBlocks?.(!initial.isValid || initial.blocks.length===0);
@@ -52,7 +83,7 @@ export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady
     if (readOnly || !initial.isValid) return;
     setBlocks(next);
     setPasteNotice('');
-    const error=compatibilityIssue(next) ?? (next.length===0 ? 'Add at least one block before saving.' : null);
+    const error=compatibilityIssue(next,contract) ?? (next.length===0 ? 'Add at least one block before saving.' : null);
     applyIssue(error);
     if (error) return; // Keep incomplete/unsupported changes visible for correction; never emit a lossy body.
     const body=serialize(next);
@@ -68,7 +99,7 @@ export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady
   };
 
   const applySnapshot=(nextHistory: EditorHistory) => {
-    const snapshot=inspectMarkup(nextHistory.present);
+    const snapshot=inspectMarkup(nextHistory.present,contract);
     if (!snapshot.isValid) return; // Should never occur: history only records verified supported snapshots.
     historyRef.current=nextHistory;setHistory(nextHistory);
     setBlocks(snapshot.blocks);
@@ -100,7 +131,7 @@ export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady
     // plain-text MIME slot, refuse unsupported/corrupt input instead of
     // allowing Gutenberg's paste transforms to silently salvage it.
     const text=event.clipboardData.getData('text/plain');
-    if(text.trimStart().startsWith('<!-- wp:')&&!inspectMarkup(text).isValid){
+    if(text.trimStart().startsWith('<!-- wp:')&&!inspectMarkup(text,contract).isValid){
       event.preventDefault();event.stopPropagation();
       setPasteNotice('Unsupported block markup was not pasted. Your clipboard and document are unchanged.');
     }
@@ -125,13 +156,25 @@ export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady
       </div>
       {issue&&<p role="alert">{issue} Finish the block or undo the change before saving.</p>}
       {pasteNotice&&<p role="status">{pasteNotice}</p>}
+      {stylePending&&<p role="status">Checking saved layout style…</p>}
+      {styleIssue&&<p role="status">The approved theme stylesheet could not be verified. Showing editable body with default styles; use the saved-revision preview to inspect the effective theme.</p>}
+      {context.issue&&<p role="status">{context.issue}</p>}
+      {context.sections&&<p className="kern-context-status">Saved site layout · header, footer and layout bindings are protected. Only the body is editable here.</p>}
       <SlotFillProvider>
-        <BlockEditorProvider value={blocks} settings={settings}
+        <LayoutContractContext.Provider value={contract}>
+        <BlockEditorProvider value={blocks} settings={allowedSettings}
           onInput={(next) => update(next)} onChange={(next) => update(next)}>
-          <BlockCanvas height="640px" styles={[{ css: themeCss }]}>
-            <div className="kern-content" onKeyDownCapture={onHistoryKey} onPasteCapture={onPaste}><BlockList /></div>
+          <BlockCanvas height="640px" styles={[{ css },{css: `.kern-layout-slot{display:grid;gap:.35rem;padding:1rem;border:1px dashed #74837b;background:#f6f7f5;color:#172720}.kern-layout-slot small{font-size:.75em}.kern-layout-slot label{display:grid;gap:.25rem}.kern-layout-slot select{max-width:100%}[data-kern-protected]{pointer-events:none;user-select:none}`}] }>
+            {context.sections?.header_html}
+            <main className="kern-content" onKeyDownCapture={onHistoryKey} onPasteCapture={onPaste}>
+              {context.sections?.before_html}
+              <BlockList />
+              {context.sections?.after_html}
+            </main>
+            {context.sections?.footer_html}
           </BlockCanvas>
         </BlockEditorProvider>
+        </LayoutContractContext.Provider>
       </SlotFillProvider>
     </div>
   );

@@ -1,8 +1,8 @@
 import React from 'react';
 import type {ContentTypeDescriptor,FieldErrors} from './content';
+import {fieldLabel} from './content';
 import type {SeoValues,TypedFields} from './state.mjs';
 
-const fieldsLabels:Record<string,string>={summary:'Summary',role:'Role',published_on:'Published on'};
 function ErrorText({id,error}:{id:string;error?:string}) {
   return error?<p className="kern-field-error" id={id}>{error}</p>:null;
 }
@@ -37,9 +37,9 @@ export function ContentFields({
       const props={id,name:'fields.'+field.name,required:field.required,maxLength:field.max_length,
         value:fields[field.name]??'',...common('fields.'+field.name)};
       return <div className="kern-field" key={field.name}>
-        <label htmlFor={id}>{fieldsLabels[field.name]??field.name}{!field.required?' (optional)':''}</label>
+        <label htmlFor={id}>{fieldLabel(descriptor,field.name)}{!field.required?' (optional)':''}</label>
         {field.type==='date'?<input type="date" {...props} onChange={e=>onField(field.name,e.currentTarget.value)}/>:
-          field.name==='summary'?<textarea rows={3} {...props} onChange={e=>onField(field.name,e.currentTarget.value)}/>:
+          (field.max_length??0)>200?<textarea rows={3} {...props} onChange={e=>onField(field.name,e.currentTarget.value)}/>:
             <input type="text" {...props} onChange={e=>onField(field.name,e.currentTarget.value)}/>}
         <ErrorText id={id+'-error'} error={errors['fields.'+field.name]}/>
       </div>;

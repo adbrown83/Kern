@@ -1,6 +1,6 @@
 # Theme, template and override contract
 
-**Status: accepted direction, implementation planned for Phase 2B.** Phase 1 uses a trusted starter CSS file and fixed shared page shell; the Phase 2A multi-route snapshot bounded integrated gate passed in a disposable fixture; templates and override editing are future Phase 2B. The manifest and template runtime proposed below define the target contract and are not claims of an existing template editor, exact final JSON schema or WordPress full-site editing compatibility.
+**Status: bounded Phase 2B1 theme/layout implementation passed.** The exact implemented package, layout/field slot grammar, immutable revisions and release contract are in [Press B1 schema](press-phase2b-theme.md), [Mill B1 API](mill-phase2b1.md) and [B1 evidence](phase2b1-evidence.md). Phase 1 fixed wrapper and Phase 2A snapshots remain historical compatibility modes. This document preserves the broader accepted design direction; illustrative schemas and media/menu/query details below are not claims of full WordPress compatibility or completed Phase 2B2.
 
 ## Minimal starter, extensible developer themes
 
@@ -42,7 +42,7 @@ The two reusable header and footer parts are Gutenberg-editable by users with de
 
 The theme manifest identifies a stable theme ID, version, supported Kern contract versions, relative source paths and asset digests/dependencies, registered templates/parts, default role bindings and content-type compatibility. IDs, not filenames or labels, are references. A rename of a file does not change its stable template/part identity; a deliberate change to an ID needs explicit mapping. Files resolve only inside the approved theme root; reject absolute/remote paths, traversal, unexpected symlinks and unsupported contracts.
 
-A conceptual manifest shape (illustrative, actual versioned schema must be ratified in Phase 2B):
+A conceptual manifest shape (illustrative, see exact implemented B1 schema linked above):
 
 ~~~json
 {
@@ -88,7 +88,7 @@ Server policies gate template choice, template/part edit, reset and publication.
 
 ## Immutable overrides and theme updates
 
-Proposed logical override record: site/theme stable ID, entry kind (template or part), stable entry ID, immutable override revision ID, base theme version and source digest, contract version, canonical validated block content (or explicit reset/default reference), author/time and separate draft/published selection. The exact database schema is a Phase 2B decision.
+Proposed logical override record: site/theme stable ID, entry kind (template or part), stable entry ID, immutable override revision ID, base theme version and source digest, contract version, canonical validated block content (or explicit reset/default reference), author/time and separate draft/published selection. The actual B1 schema and immutable default-reset version rule are documented in [Mill B1 API](mill-phase2b1.md).
 
 - Save creates a new immutable revision with optimistic conflict checks. Never update theme files or overwrite a historical override. Use the same supported canonical validation and safe renderer for preview and publication.
 - Reset is an **explicit** authorized operation selecting the current approved theme default for that stable entry (record the version/digest). It creates a new reset/default state; preserve old override history for review, export and rollback. A reset affects the public site only after a successful requested publication.

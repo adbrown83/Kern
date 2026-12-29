@@ -12,9 +12,9 @@ const manifest=JSON.parse(await readFile(path.join(publicDir,'build/manifest.jso
 const bundle=manifest['resources/js/kern/main.tsx'];
 assert(bundle,'Build the actual frontend first with npm run build.');
 const types=[
-  {type:'page',label:'Pages',schema_version:1,fields:[]},{type:'service',label:'Services',schema_version:1,fields:[{name:'summary',type:'string',required:true,max_length:500}]},
-  {type:'staff',label:'Staff',schema_version:1,fields:[{name:'role',type:'string',required:true,max_length:160}]},
-  {type:'article',label:'Articles',schema_version:1,fields:[{name:'summary',type:'string',required:true,max_length:500},{name:'published_on',type:'date',required:true}]},
+  {type:'page',label:'Page',plural_label:'Pages',path_prefix:'/',schema_version:1,fields:[]},{type:'service',label:'Service',plural_label:'Services',path_prefix:'/services',schema_version:1,fields:[{name:'summary',type:'string',required:true,max_length:500}]},
+  {type:'staff',label:'Staff member',plural_label:'Staff',path_prefix:'/staff',schema_version:1,fields:[{name:'role',type:'string',required:true,max_length:160}]},
+  {type:'article',label:'Article',plural_label:'Articles',path_prefix:'/news',schema_version:1,fields:[{name:'summary',type:'string',required:true,max_length:500},{name:'published_on',type:'date',required:true}]},
 ];
 let contributor=false,failNextSave=false,failNextPreflight=false,failNextBuild=false,holdNextPublication=false,latest=null,activeRelease=null,pendingInput=null;
 let requestLog=[],previewRead=null,newId=null;

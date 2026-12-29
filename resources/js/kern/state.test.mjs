@@ -121,3 +121,20 @@ test('checking or resuming a durable unknown request preserves exact token and r
   assert.equal(s.publication.revisionId,'r1');
   assert.equal(canPublish(s,true),false);
 });
+test('template choice is revision-owned and cannot be silently substituted',()=>{
+  let s=reducer(initEditor({...typed,template_id:null,draft:{...typed.draft,template_id:null}}),{type:'editor_ready'});
+  s=reducer(s,{type:'edit_template',id:'service-detail'});
+  assert.equal(isDirty(s),true);assert.equal(canPublish(s,true),false);
+  const snap=captureSave(s,'layout');assert.equal(snap.template_id,'service-detail');
+  s=reducer(s,{type:'save_start',snapshot:snap});
+  s=reducer(s,{type:'save_ok',token:'layout',page:{...typed,template_id:'page',draft:{...typed.draft,id:'r2',template_id:'page'}}});
+  assert.equal(s.save.kind,'conflict');assert.equal(s.workingTemplateId,'service-detail');
+});
+
+test('developer-defined optional field removal is exact and does not persist an empty key',()=>{
+ const custom={...original,type:'case-study',path:'/work/example',fields:{industry:'Manufacturing',subtitle:'Optional value'},seo:{},schema_version:1};
+ let s=reducer(initEditor(custom),{type:'editor_ready'});s=reducer(s,{type:'edit_field',name:'subtitle',value:'',omit:true});
+ assert.equal(isDirty(s),true);const snap=captureSave(s,'custom');assert.deepEqual(snap.fields,{industry:'Manufacturing'});
+ s=reducer(s,{type:'save_start',snapshot:snap});s=reducer(s,{type:'save_ok',token:'custom',page:{...custom,fields:{industry:'Manufacturing'},draft:{...custom.draft,id:'custom-next'}}});
+ assert.equal(s.save.kind,'saved');assert.equal(isDirty(s),false);
+});

@@ -14,9 +14,14 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
-        if (! app()->environment(['local', 'testing'])) {
-            throw new RuntimeException('Only a disposable local/testing environment may be seeded.');
+        // Normal initialization installs only vetted core source. Fictional
+        // users/content are never created unless explicitly opted into locally.
+        if (!config('kern.demo_fixtures')) {
+            app(\App\Domain\Theme\ThemeRepository::class)->importConfigured('starter');
+            return;
         }
+        if (!app()->environment(['local','testing'])) throw new RuntimeException('Only a disposable local/testing environment may be demo seeded.');
+        app(\App\Domain\Theme\ThemeRepository::class)->importConfigured('demo');
 
         $passwords = [
             'editor' => config('kern.fixture_editor_password'),
@@ -24,6 +29,9 @@ class DatabaseSeeder extends Seeder
         ];
         if (is_string(config('kern.fixture_viewer_password')) && config('kern.fixture_viewer_password') !== '') {
             $passwords['viewer'] = config('kern.fixture_viewer_password');
+        }
+        if (is_string(config('kern.fixture_layout_admin_password')) && config('kern.fixture_layout_admin_password')!=='') {
+            $passwords['layout-admin']=config('kern.fixture_layout_admin_password');
         }
         foreach ($passwords as $role => $password) {
             if (! is_string($password) || strlen($password) < 12) {
@@ -41,7 +49,7 @@ class DatabaseSeeder extends Seeder
                 if (! DB::table('users')->where('email', $email)->exists()) {
                     DB::table('users')->insert([
                         'name' => ucfirst($role).' fixture', 'email' => $email,
-                        'password' => Hash::make($password), 'kern_role' => $role,
+                        'password' => Hash::make($password), 'kern_role' => $role==='layout-admin'?'editor':$role, 'kern_layout_edit'=>$role==='layout-admin',
                         'created_at' => now(), 'updated_at' => now(),
                     ]);
                 }

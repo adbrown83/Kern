@@ -1,0 +1,77 @@
+import React,{useEffect,useRef,useState} from 'react';
+import type {ContentTypeDescriptor} from './content';
+import type {ContentType} from './state.mjs';
+import {listHref} from './content';
+import './studio.css';
+
+type IconName='page'|'content'|'article'|'layout'|'search'|'chevron'|'back'|'more'|'external'|'menu'|'details'|'check'|'close';
+export function StudioIcon({name,size=18}:{name:IconName;size?:number}){
+  const paths:Record<IconName,React.ReactNode>={
+    page:<><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v5h4"/></>,
+    content:<><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 12 9 5 9-5M3 16l9 5 9-5"/></>,
+    article:<><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></>,
+    layout:<><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M3 8h18M9 21h6M12 18v3"/></>,
+    search:<><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></>,
+    chevron:<path d="m8 10 4 4 4-4"/>,
+    back:<path d="m11 6-6 6 6 6M5 12h15"/>,
+    more:<><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></>,
+    external:<><path d="M13 4h7v7m0-7-9 9"/><path d="M19 13v6H5V5h6"/></>,
+    menu:<path d="M4 6h16M4 12h16M4 18h16"/>,
+    details:<><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></>,
+    check:<path d="m5 12 4 4 10-10"/>,
+    close:<path d="m6 6 12 12M18 6 6 18"/>,
+  };
+  return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>;
+}
+type Props={types:ContentTypeDescriptor[];active?:ContentType;layoutActive?:boolean;canViewLayouts?:boolean;
+  onTypeChange?:(type:ContentType)=>void;topbar:React.ReactNode;children:React.ReactNode;mainId?:string;editor?:boolean};
+export function StudioShell({types,active,layoutActive,canViewLayouts,onTypeChange,topbar,children,mainId='main-content',editor}:Props){
+  const [navOpen,setNavOpen]=useState(false);
+  const toggle=useRef<HTMLButtonElement>(null);
+  const firstLink=useRef<HTMLElement|null>(null);
+  const nav=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    if(!navOpen)return;
+    nav.current?.querySelector<HTMLAnchorElement>('a')?.focus();
+    const onEscape=(e:KeyboardEvent)=>{if(e.key==='Escape'){setNavOpen(false);toggle.current?.focus();}};
+    document.addEventListener('keydown',onEscape);return()=>document.removeEventListener('keydown',onEscape);
+  },[navOpen]);
+  return <div className={'kern-admin kern-studio'+(editor?' studio-editor-mode':'')}>
+    <a className="kern-admin-skip studio-skip" href={'#'+mainId}>Skip to {editor?'editor':'content'}</a>
+    <aside className={'studio-nav-pane'+(navOpen?' studio-nav-open':'')} aria-label="Site workspace">
+      <div className="studio-brand-line"><a className="studio-wordmark" href="/admin" aria-label="Kern Studio home">Kern<span className="studio-wordmark-dot" aria-hidden="true">.</span></a>
+        <button ref={toggle} type="button" className="studio-mobile-nav studio-icon-button" aria-controls="studio-nav-items" aria-expanded={navOpen}
+          aria-label={navOpen?'Close navigation':'Open navigation'} onClick={()=>setNavOpen(x=>!x)}><StudioIcon name={navOpen?'close':'menu'}/></button></div>
+      <div id="studio-nav-items" ref={nav}>
+        <p className="studio-site-label">Site workspace</p>
+        <p className="studio-nav-label">Content</p>
+        <nav aria-label="Content types" className="studio-nav-links">
+          {types.map((type,i)=><a key={type.type} ref={i===0?el=>{firstLink.current=el;}:undefined} href={listHref(type.type)} aria-current={active===type.type&&!layoutActive?'page':undefined}
+            onClick={onTypeChange?e=>{if(!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey&&e.button===0){e.preventDefault();setNavOpen(false);onTypeChange(type.type);}}:undefined}>
+            <StudioIcon name={type.type==='page'||type.type==='article'?type.type:'content'}/><span>{type.plural_label}</span>
+          </a>)}
+        </nav>
+        {canViewLayouts&&<><p className="studio-nav-label studio-nav-separator">Website</p>
+          <nav aria-label="Website" className="studio-nav-links"><a href="/admin/layouts" aria-current={layoutActive?'page':undefined}><StudioIcon name="layout"/><span>Layouts</span></a></nav></>}
+      </div>
+    </aside>
+    <div className="studio-workspace">
+      <header className="studio-topbar">{topbar}</header>
+      <main id={mainId} tabIndex={-1} className={editor?'studio-main studio-main-editor':'studio-main studio-main-directory'}>{children}</main>
+    </div>
+  </div>;
+}
+
+export function ReviewDialog({title,children,onClose,actions}:{title:string;children:React.ReactNode;onClose:()=>void;actions:React.ReactNode}){
+  const dialog=useRef<HTMLDialogElement>(null),prior=useRef<HTMLElement|null>(null);
+  useEffect(()=>{
+    prior.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
+    dialog.current?.showModal();
+    return()=>{if(dialog.current?.open)dialog.current.close();prior.current?.isConnected&&prior.current.focus();};
+  },[]);
+  return <dialog ref={dialog} className="studio-dialog" aria-label={title} onCancel={e=>{e.preventDefault();onClose();}}>
+    <header><h2>{title}</h2><button type="button" aria-label="Dismiss dialog" className="studio-icon-button" onClick={onClose}><StudioIcon name="close"/></button></header>
+    <div className="studio-dialog-body">{children}</div>
+    <footer className="studio-dialog-actions">{actions}</footer>
+  </dialog>;
+}

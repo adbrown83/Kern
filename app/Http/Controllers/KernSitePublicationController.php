@@ -25,8 +25,14 @@ final class KernSitePublicationController extends Controller
             'selection.*.revision_id'=>['required','uuid'],
             'archive_ids'=>['sometimes','array','list','max:100'],
             'archive_ids.*'=>['required','uuid'],
+            'theme_version'=>['sometimes','nullable','string','max:64'],
+            'layout_selection'=>['sometimes','array','list','max:60'],
+            'layout_selection.*'=>['array:kind,id,revision_id'],
+            'layout_selection.*.kind'=>['required','in:template,part'],
+            'layout_selection.*.id'=>['required','string','regex:/^[a-z][a-z0-9-]{0,63}$/D'],
+            'layout_selection.*.revision_id'=>['required','uuid'],
         ]);
-        return $this->result($this->site->publish(strtolower($data['request_id']),$data['selection'],$data['archive_ids']??[],$request->user()->id));
+        return $this->result($this->site->publish(strtolower($data['request_id']),$data['selection'],$data['archive_ids']??[],$request->user()->id,$data['layout_selection']??[],$data['theme_version']??null));
     }
 
     public function rollback(Request $request): JsonResponse
@@ -51,17 +57,27 @@ final class KernSitePublicationController extends Controller
         return response()->json($this->site->status(strtolower($requestId)));
     }
 
-    public function preview(string $page,string $revision): Response
+    public function preview(Request $request,string $page,string $revision): Response
     {
         $item=DB::table('content_items')->where('id',$page)->first();
         abort_if($item===null,404); Gate::authorize('kern.view-content',$item);
-        try { $html=$this->site->preview($page,$revision); }
+        $input=$request->validate(['theme_version'=>['sometimes','string','max:64']]);
+        try { $html=$this->site->preview($page,$revision,$input['theme_version']??null); }
         catch (RenderValidationException) { abort(422,'This revision cannot be rendered safely.'); }
         return response($html,200,[
             'Content-Type'=>'text/html; charset=UTF-8',
             'Content-Security-Policy'=>"default-src 'none'; img-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
             'X-Content-Type-Options'=>'nosniff',
         ]);
+    }
+
+    public function context(Request $request,string $page): JsonResponse
+    {
+        $item=DB::table('content_items')->where('id',$page)->first();
+        abort_if(!$item,404); Gate::authorize('kern.view-content',$item);
+        $data=$request->validate(['revision_id'=>['required','uuid']]);
+        try { return response()->json($this->site->editorContext($page,strtolower($data['revision_id']))); }
+        catch(RenderValidationException $e){throw \Illuminate\Validation\ValidationException::withMessages(['context'=>$e->getMessage()]);}
     }
 
     private function result(array $state): JsonResponse
