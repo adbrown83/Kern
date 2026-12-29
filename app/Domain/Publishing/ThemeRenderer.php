@@ -93,6 +93,7 @@ final class ThemeRenderer
             } elseif (preg_match('~\A<!-- wp:kern/field \{"key":"([a-z][a-z0-9_]{0,63})"\} /-->\z~D',$piece,$m)) {
                 $tokens[]=['type'=>'slot','name'=>'field','key'=>$m[1]];
             } else {
+                if (BlockRenderer::hasHeadingDesignMarker($piece)) $this->fail('Heading design overrides are supported only in ordinary content bodies.');
                 $tokens[]=['type'=>'stock','html'=>$this->blocks->render($piece,$media)];
             }
         }
@@ -171,9 +172,10 @@ final class ThemeRenderer
             if ($found) $after.=$html; else $before.=$html;
         }
         $css=ThemePackage::stylesheet($theme);
-        $pageStyles=BlockRenderer::hasGalleryMarker($item['body'])?BlockStyles::validate($blockStyles,[$item['body']]):[];
+        $pageStyles=BlockRenderer::hasGalleryMarker($item['body'])||BlockRenderer::hasHeadingDesignMarker($item['body'])?BlockStyles::forPage($blockStyles,$item['body']):[];
         return ['version'=>1,'theme_id'=>$theme['manifest']['id'],'theme_version'=>$theme['manifest']['version'],
             'header_html'=>$header,'before_html'=>$before,'after_html'=>$after,'footer_html'=>$footer,
+            'style_tokens'=>ThemePackage::editorTokens($theme),
             'stylesheet'=>['path'=>BlockRenderer::stylesheetPath($css),'sha256'=>hash('sha256',$css),'bytes'=>$css]]+($pageStyles===[]?[]:['block_styles'=>$pageStyles]);
     }
 

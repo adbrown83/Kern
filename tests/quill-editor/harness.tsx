@@ -4,10 +4,10 @@
  */
 import React,{useCallback,useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {createBlock,serialize} from '@wordpress/blocks';
+import {createBlock,parse,serialize} from '@wordpress/blocks';
 import {addFilter} from '@wordpress/hooks';
 import {FixtureEditor} from '../../resources/js/kern/FixtureEditor';
-import {expandedFixtureMarkup,fixtureMarkup,emptyParagraphMarkup,equalColumnsMarkup,inspectMarkup,layoutFixtureMarkup,partFixtureMarkup} from '../../resources/js/kern/fixture';
+import {expandedFixtureMarkup,fixtureMarkup,emptyParagraphMarkup,savedNeedsHeadingDesignStyle,equalColumnsMarkup,inspectMarkup,layoutFixtureMarkup,partFixtureMarkup} from '../../resources/js/kern/fixture';
 import '@wordpress/components/build-style/style.css';
 import '@wordpress/block-editor/build-style/style.css';
 import '@wordpress/block-library/build-style/common.css';
@@ -33,6 +33,7 @@ import '@wordpress/block-library/build-style/separator/editor.css';
 import '@wordpress/block-library/build-style/spacer/style.css';
 import '@wordpress/block-library/build-style/spacer/editor.css';
 import './harness.css';
+import {StyleProbe} from './style-probe';
 import type {LayoutContract} from '../../resources/js/kern/layoutBlocks';
 import type {SiteEditorContext} from '../../resources/js/kern/siteContext';
 import {protectedContext,verifiedStylesheet} from '../../resources/js/kern/siteContext';
@@ -87,7 +88,7 @@ function Harness(){
     {dock&&<p id="dock-observation" data-selected={lastSelection??''} data-insertions={railInsertions} data-inspector-opens={inspectorOpens}>Synthetic mount observations, not a second editor.</p>}
     <div className={dock?'test-dock-shell'+(compact?' test-dock-compact':''):undefined}>
       {dock&&<aside hidden={!railVisible} aria-label="Synthetic editing rail"><div id="test-editor-rail" ref={setRail}/></aside>}
-      <div className="test-dock-canvas"><FixtureEditor key={mount} initialMarkup={initial} enableManagedMedia={mode==='managedImage'||query.get('media')==='1'} mode={editorMode} layoutFields={layoutFields} layoutParts={layoutParts} layoutEntryId={sourceContract?.layoutEntryId??(mode==='part'?entryId:undefined)} siteContext={overrideContext??(mode==='actualPress'?(window as unknown as {__quillPressContext?:SiteEditorContext}).__quillPressContext:mode==='context'||mode==='layout'||mode==='part'?ctx:mode==='badContext'?badCtx:mode==='badStyle'?badStyle:undefined)} onPersistentMarkupChange={setDirtyBody} onReady={markReady} onInvalidBlocks={setInvalid} onContextValidity={setContextValid} editorRailTarget={dock?rail:undefined} onEditorRailInsert={dock?onRailInsert:undefined} editorInspectorTarget={dock?inspector:undefined} onEditorInspectorOpen={dock?onInspectorOpen:undefined} onEditorSelectionChange={dock?setLastSelection:undefined}/></div>
+      <div className="test-dock-canvas"><FixtureEditor key={mount} initialMarkup={initial} enableHeadingDesign={query.get('headingDesign')==='1'} expectsHeadingDesignStyle={savedNeedsHeadingDesignStyle(saved)} enableManagedMedia={mode==='managedImage'||query.get('media')==='1'} mode={editorMode} layoutFields={layoutFields} layoutParts={layoutParts} layoutEntryId={sourceContract?.layoutEntryId??(mode==='part'?entryId:undefined)} siteContext={overrideContext??(mode==='actualPress'?(window as unknown as {__quillPressContext?:SiteEditorContext}).__quillPressContext:mode==='context'||mode==='layout'||mode==='part'?ctx:mode==='badContext'?badCtx:mode==='badStyle'?badStyle:undefined)} onPersistentMarkupChange={setDirtyBody} onReady={markReady} onInvalidBlocks={setInvalid} onContextValidity={setContextValid} editorRailTarget={dock?rail:undefined} onEditorRailInsert={dock?onRailInsert:undefined} editorInspectorTarget={dock?inspector:undefined} onEditorInspectorOpen={dock?onInspectorOpen:undefined} onEditorSelectionChange={dock?setLastSelection:undefined}/></div>
       {dock&&<aside aria-label="Synthetic block inspector"><div id="test-block-inspector" ref={setInspector}/></aside>}
     </div>
     <label htmlFor="canonical">Working canonical body</label><textarea id="canonical" readOnly value={dirtyBody} rows={6}/>
@@ -122,6 +123,11 @@ Object.assign(window,{quillAcceptance:{
     ...keys.map(key=>createBlock('kern/field',{key})),
     createBlock('kern/content'),createBlock('core/paragraph',{content:'Developer-defined layout note.'}),createBlock('kern/part',{id:'footer'})
   ]),
+  nativeStyleMarkup:(name:string,attrs:Record<string,unknown>)=>{
+    const inner=name==='core/group'?[createBlock('core/heading',{content:'Nested sample'})]:[];
+    return serialize([createBlock(name,attrs,inner)]);
+  },
+  nativeStyleRoundtrip:(markup:string)=>serialize(parse(markup)),
   nativeGalleryMarkup:(attrs:Record<string,unknown>,children:Record<string,unknown>[])=>serialize([createBlock('core/gallery',attrs,children.map(a=>createBlock('core/image',a)))]),
   nativeImageMarkup:(attrs:Record<string,unknown>)=>serialize([createBlock('core/image',attrs)]),
   inspectContract:(markup:string,contract:Parameters<typeof inspectMarkup>[1])=>{const r=inspectMarkup(markup,contract);return {isValid:r.isValid,issue:r.issue,serialized:r.serialized}},
@@ -140,4 +146,4 @@ Object.assign(window,{quillAcceptance:{
     ])]),
   },
 }});
-createRoot(document.getElementById('harness')!).render(<Harness/>);
+createRoot(document.getElementById('harness')!).render(mode==='styleProbe'?<StyleProbe/>:<Harness/>);

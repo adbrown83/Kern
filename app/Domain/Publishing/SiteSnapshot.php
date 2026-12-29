@@ -106,16 +106,17 @@ final class SiteSnapshot
         try {
             $media=app(\App\Domain\Media\MediaRepository::class)->mapForBodies(array_column($items,'body'));
             $registered=array_filter(array_keys($media),fn($path)=>MediaAssetPolicy::isRegistered($path));
+            $styles=BlockStyles::forBodies(array_column($items,'body'));
             if ($registered!==[]&&$theme===null) $this->invalid('theme_version','Managed images require an approved themed site.');
-            if ($theme!==null&&(!config('kern.demo_fixtures')||$registered!==[])) {
+            if ($styles!==[]&&$theme===null) $this->invalid('theme_version','Selected block presentation requires an approved themed site.');
+            if ($theme!==null&&(!config('kern.demo_fixtures')||$registered!==[]||$styles!==[])) {
                 $refs=[];
                 foreach ($items as $item) $refs=array_merge($refs,app(BlockRenderer::class)->mediaReferences($item['body']));
                 $snapshot['schema_version']=3;
                 $snapshot['media']=MediaAssetPolicy::assertSelected($media,$refs);
             }
-            $styles=BlockStyles::forBodies(array_column($items,'body'));
             if ($styles!==[]) {
-                if ($snapshot['schema_version']!==3) $this->invalid('theme_version','Gallery requires an approved themed managed-media snapshot.');
+                if ($snapshot['schema_version']!==3) $this->invalid('theme_version','Selected block presentation requires an approved themed v3 snapshot.');
                 $snapshot['block_styles']=$styles;
             }
         } catch (RenderValidationException $e) { $this->invalid('selection',$e->getMessage()); }

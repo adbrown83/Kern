@@ -8,6 +8,7 @@ use App\Domain\Content\Fixture;
 use App\Domain\Content\RouteRegistry;
 use App\Domain\Publishing\SitePublicationService;
 use App\Domain\Publishing\BlockRenderer;
+use App\Domain\Publishing\BlockStyles;
 use App\Domain\Publishing\ThemeRenderer;
 use App\Domain\Publishing\RenderValidationException;
 use App\Domain\Theme\ThemeRepository;
@@ -196,6 +197,7 @@ final class KernContentController extends Controller
             throw ValidationException::withMessages(['seo'=>'The fallback must be noindex and cannot specify a canonical.']);
         }
         if ($data['path']==='/404') $data['seo']['noindex']=true;
+        if (BlockStyles::containsHeadingDesign($data['body'])&&!app(ThemeRepository::class)->installed()) throw ValidationException::withMessages(['body'=>'Heading presentation requires an approved installed theme.']);
         $validator->validate($data['body']);
         return $data;
     }

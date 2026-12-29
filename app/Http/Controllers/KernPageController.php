@@ -6,6 +6,7 @@ use App\Domain\Content\DocumentValidator;
 use App\Domain\Content\Fixture;
 use App\Domain\Content\RouteRegistry;
 use App\Domain\Publishing\PublicationService;
+use App\Domain\Publishing\BlockStyles;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -41,6 +42,7 @@ final class KernPageController extends Controller
         if (strlen($data['title']) > 250 || preg_match('/[\x00-\x1F\x7F]/', $data['title'])) {
             throw ValidationException::withMessages(['title' => 'Title must be at most 250 UTF-8 bytes and contain no control characters.']);
         }
+        if (BlockStyles::containsHeadingDesign($data['body'])) throw ValidationException::withMessages(['body'=>'Heading presentation is supported only in the themed content editor.']);
         $validator->validate($data['body']);
 
         return DB::transaction(function () use ($page, $request, $data): JsonResponse {

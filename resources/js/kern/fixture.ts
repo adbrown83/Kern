@@ -1,5 +1,6 @@
 import {installManagedImageAdapters} from './managedImageEditor';
 import {isManagedImagePath,validImageAlt,missingManagedImageAlt,validImageCaption,validImagePresentation,imagePresentationKeys} from './imageContract';
+import {hasHeadingDesign,headingDesignKeys,validHeadingDesign} from './headingDesignContract';
 import {validGalleryAttributes,MAX_GALLERY_IMAGES} from './galleryContract';
 import { registerLayoutBlocks, permittedLayoutBlocks, type LayoutContract } from './layoutBlocks';
 import { createBlock, parse, serialize, setDefaultBlockName, setGroupingBlockName, setUnregisteredTypeHandlerName, unregisterBlockVariation } from '@wordpress/blocks';
@@ -159,7 +160,7 @@ function blockIssue(block: Block, parent: string|undefined, contract:LayoutContr
     case 'core/paragraph':
       supported=only(a,['content','dropCap']) && (a.dropCap===undefined||a.dropCap===false) && inline(a.content) && leaf(); break;
     case 'core/heading':
-      supported=only(a,['content','level']) && Number.isInteger(a.level??2) && Number(a.level??2)>=1 && Number(a.level??2)<=6 && inline(a.content) && leaf(); break;
+      supported=only(a,['content','level',...(contract.mode==='content'&&contract.headingDesign===true?headingDesignKeys:[])]) && validHeadingDesign(a) && Number.isInteger(a.level??2) && Number(a.level??2)>=1 && Number(a.level??2)<=6 && inline(a.content) && leaf(); break;
     case 'core/image':
       if(contract.managedMedia===true&&contract.mode==='content'){
         if(a.url===undefined||a.url==='')return 'Choose an image from the Media Library or upload an approved image.';
@@ -258,7 +259,7 @@ export function inspectMarkup(markup: string, contract:LayoutContract = {}) {
 // Review warnings only describe a verified exact saved revision; a parser
 // recovery or dirty editor state never substitutes for the selected body.
 export function savedMissingManagedImageAltCount(markup:string):number{
-  const contract:LayoutContract={mode:'content',managedMedia:true};
+  const contract:LayoutContract={mode:'content',managedMedia:true,headingDesign:true};
   const inspected=inspectMarkup(markup,contract);
   return inspected.isValid?missingManagedImageAltCount(inspected.blocks,contract):0;
 }
@@ -281,4 +282,11 @@ export function partFixtureMarkup() {
     createBlock('kern/navigation'),
     createBlock('core/paragraph',{content:'A shared header note.'}),
   ]);
+}
+
+// Inspect actual parsed saved block tree, never dirty editor state.
+export function savedNeedsHeadingDesignStyle(markup:string):boolean{
+ initialize();
+ const needs=(nodes:Block[]):boolean=>nodes.some(b=>(b.name==='core/heading'&&hasHeadingDesign(b.attributes))||needs(b.innerBlocks??[]));
+ try{return needs(parse(markup))}catch{return false}
 }
