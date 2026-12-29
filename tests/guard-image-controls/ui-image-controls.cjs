@@ -31,7 +31,7 @@ const para=s=>'<!-- wp:paragraph -->\n<p>'+s+'</p>\n<!-- /wp:paragraph -->';
   const r=await s.c.request.post(admin+M,{headers:{accept:'application/json','x-csrf-token':token},multipart:{title,default_alt:alt,file:{name:file,mimeType:'image/png',buffer:fs.readFileSync(path.join(fix,file))}}});
   assert.equal(r.status(),201);return r.json();
  }
- function baseImage(a,alt){const raw=fs.readFileSync(path.resolve(__dirname,'../../contracts/fixtures/kern-managed-image-base.html'),'utf8');return raw.replaceAll('42',String(a.id)).replace('/media/5f850cb9de1cb25c34561b1cafebe022fcea2b23299de8fc839aea189ddaf45e/5f850cb9de1cb25c34561b1cafebe022fcea2b23299de8fc839aea189ddaf45e.png',a.src).replace('A simple yellow kernel illustration',alt);}
+ function baseImage(a,alt){const raw=fs.readFileSync(path.resolve(__dirname,'../../contracts/fixtures/kern-managed-image-base.html'),'utf8');return raw.replace('"id":42','"id":'+String(a.id)).replace('wp-image-42','wp-image-'+String(a.id)).replace('/media/5f850cb9de1cb25c34561b1cafebe022fcea2b23299de8fc839aea189ddaf45e/5f850cb9de1cb25c34561b1cafebe022fcea2b23299de8fc839aea189ddaf45e.png',a.src).replace('A simple yellow kernel illustration',alt);}
  async function open(s,id){
   await s.p.goto(admin+'/admin/content/'+id);
   await frame(s.p).locator('main.kern-content figure.wp-block-image img').first().waitFor({timeout:60000});
@@ -39,23 +39,23 @@ const para=s=>'<!-- wp:paragraph -->\n<p>'+s+'</p>\n<!-- /wp:paragraph -->';
  const imageBlocks=p=>frame(p).locator('[data-type="core/image"]');
  async function selectImage(p,index){const block=imageBlocks(p).nth(index);await block.locator('img').first().click();await p.getByRole('region',{name:'Image content settings'}).waitFor();return block;}
  async function ratio(p,label){
-  const ctl=p.getByRole('region',{name:'Image content settings'}).getByLabel('Aspect ratio',{exact:true});
+  const ctl=p.getByRole('region',{name:'Image content settings'}).getByRole('combobox',{name:'Aspect ratio',exact:true});
   await ctl.waitFor();await ctl.click();
-  const option=p.getByRole('option',{name:label});await option.waitFor();await option.click();
+  const option=p.getByRole('option',{name:label,exact:true});await option.waitFor();await option.click();
  }
  async function scale(p,label){
   const settings=p.getByRole('region',{name:'Image content settings'});
   const ctl=settings.getByRole('radio',{name:label,exact:true});await ctl.waitFor();await ctl.click();
  }
  async function number(p,label,value){
-  const ctl=p.getByRole('region',{name:'Image content settings'}).getByLabel(label,{exact:true});
+  const ctl=p.getByRole('region',{name:'Image content settings'}).getByRole('spinbutton',{name:label,exact:true});
   await ctl.waitFor();await ctl.fill(String(value));await ctl.press('Tab');
  }
  async function focal(p,left,top){await number(p,'Focal point left position',left);await number(p,'Focal point top position',top);}
  async function caption(p,block,text){
   const toolbar=p.getByRole('button',{name:'Add caption',exact:true});
   await toolbar.waitFor();await toolbar.click();
-  const editor=block.getByLabel('Image caption text',{exact:true});await editor.waitFor();await editor.click();await p.keyboard.type(text);
+  const editor=block.locator('figcaption[contenteditable=true]');await editor.waitFor();await editor.click();await p.keyboard.type(text);
  }
  function state(body){
   return [...body.matchAll(/<!-- wp:image (\{[^\n]+\}) -->\n([^]*?)\n<!-- \/wp:image -->/g)].map(m=>({attrs:JSON.parse(m[1]),html:m[2]}));
@@ -73,13 +73,13 @@ const para=s=>'<!-- wp:paragraph -->\n<p>'+s+'</p>\n<!-- /wp:paragraph -->';
    const old=await staticBytes(visitor,'/');
    await open(editor,home.id);
    const first=await selectImage(p,0);
-   await ratio(p,/16.?9|Wide/i);await scale(p,'Cover');await focal(p,25,75);await number(p,'Width',320);
+   await ratio(p,'Wide (16:9)');await scale(p,'Cover');await focal(p,25,75);await number(p,'Width',320);
    await caption(p,first,'Guard first informative caption');
    await first.locator('img').click();await p.getByLabel('Alternative text',{exact:true}).fill('Guard contextual first alt');
    ck('first native control presentation changes actual authored image',await first.locator('img').evaluate(img=>getComputedStyle(img).objectFit==='cover'&&getComputedStyle(img).objectPosition==='25% 75%'));
    ck('actual native caption appears beside first image',await first.locator('figcaption').innerText()==='Guard first informative caption');
    const second=await selectImage(p,1);
-   await ratio(p,/Square|1.?1/i);await scale(p,'Contain');await focal(p,75,25);await number(p,'Width',240);
+   await ratio(p,'Square (1:1)');await scale(p,'Contain');await focal(p,75,25);await number(p,'Width',240);
    await p.getByLabel('Mark as decorative',{exact:true}).check();
    ck('native second contextual decoration plus different authored fit/focal',await p.getByLabel('Mark as decorative',{exact:true}).isChecked()&&await second.locator('img').evaluate(img=>getComputedStyle(img).objectFit==='contain'&&getComputedStyle(img).objectPosition==='75% 25%'));
    ck('destructive source editing and remote URL controls remain unavailable',await p.getByRole('button',{name:/^(Crop|Edit original image|Insert from URL|Link)$/i}).count()===0&&await frame(p).getByRole('button',{name:/^(Crop|Edit original image|Insert from URL|Link)$/i}).count()===0);
@@ -98,10 +98,9 @@ const para=s=>'<!-- wp:paragraph -->\n<p>'+s+'</p>\n<!-- /wp:paragraph -->';
    ck('actual selected publication exposes caption and respective contextual alt/decorative',live.bytes.toString().includes('Guard first informative caption')&&live.bytes.toString().includes('alt="Guard contextual first alt"')&&live.bytes.toString().includes('role="none"'));
    for(const asset of [a,...a.renditions]){const rp=asset.src||asset.path;const bytes=await staticBytes(visitor,rp);ck('same immutable selected raster exact bytes',hash(bytes.bytes)===(asset.sha256||asset.original_sha256));}
    await staticBytes(visitor,privateAsset.src,404);
-   // Compare actual native editor, not separate preview. Clear selected
-   // editor controls by clicking the actual title field so only authored
-   // image/caption geometry is measured. No style or DOM test overrides.
-   await open(editor,home.id);await p.getByLabel('Title',{exact:true}).click();
+   // Compare actual native editor, not separate preview. Fresh reopen
+   // removes selection chrome. No style or DOM test overrides.
+   await open(editor,home.id);
    const context=await get(editor,C+'/'+home.id+'/context?revision_id='+saved.draft.id);const publicPage=await visitor.newPage();watch(publicPage);const resp=await publicPage.goto(pub+'/',{waitUntil:'load'});assert.equal(resp.status(),200);
    const parity=await compareImageControls({editorPage:p,publicPage,visitorContext:visitor,pub,context:context.context,asset:a,uses:[
      {alt:'Guard contextual first alt',caption:'Guard first informative caption',styles:{objectFit:'cover',objectPosition:'25% 75%',aspectRatio:'16 / 9'}},
