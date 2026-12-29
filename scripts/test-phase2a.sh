@@ -4,7 +4,7 @@
 set -euo pipefail
 R="$(cd "$(dirname "$0")/.." && pwd)"
 MODE="${1:-http}"
-[[ "$MODE" == http || "$MODE" == ui || "$MODE" == native || "$MODE" == directory || "$MODE" == theme || "$MODE" == ui-directory || "$MODE" == ui-theme || "$MODE" == ui-mixed-initial || "$MODE" == generic || "$MODE" == ui-generic || "$MODE" == media || "$MODE" == ui-media || "$MODE" == image-controls || "$MODE" == ui-image-controls || "$MODE" == ux-image-controls || "$MODE" == media-limits || "$MODE" == media-limits-invalid || "$MODE" == media-limit-transition || "$MODE" == ui-media-limits ]] || { echo 'Usage: scripts/test-phase2a.sh native|http|ui|directory|theme|ui-directory|ui-theme|ui-mixed-initial|generic|ui-generic|media|ui-media|image-controls|ui-image-controls|ux-image-controls|media-limits|media-limits-invalid|media-limit-transition|ui-media-limits'; exit 2; }
+[[ "$MODE" == http || "$MODE" == ui || "$MODE" == native || "$MODE" == directory || "$MODE" == theme || "$MODE" == ui-directory || "$MODE" == ui-theme || "$MODE" == ui-mixed-initial || "$MODE" == generic || "$MODE" == ui-generic || "$MODE" == media || "$MODE" == ui-media || "$MODE" == image-controls || "$MODE" == ui-image-controls || "$MODE" == ux-image-controls || "$MODE" == media-limits || "$MODE" == media-limits-invalid || "$MODE" == media-limit-transition || "$MODE" == ui-media-limits || "$MODE" == gallery || "$MODE" == ui-gallery ]] || { echo 'Usage: scripts/test-phase2a.sh native|http|ui|directory|theme|ui-directory|ui-theme|ui-mixed-initial|generic|ui-generic|media|ui-media|image-controls|ui-image-controls|ux-image-controls|media-limits|media-limits-invalid|media-limit-transition|ui-media-limits|gallery|ui-gallery'; exit 2; }
 for cmd in php initdb postgres pg_isready createdb openssl curl python3 node; do command -v "$cmd" >/dev/null || { echo "Missing $cmd"; exit 2; }; done
 [[ -f "$R/vendor/autoload.php" ]] || { echo 'Run composer install from lock first.'; exit 2; }
 if [[ "$MODE" != native ]]; then [[ -f "$R/public/build/manifest.json" ]] || { echo 'Run npm ci and npm run build first.'; exit 2; }; fi
@@ -46,7 +46,7 @@ export KERN_MEDIA_MAX_UPLOAD_BYTES=8388608 KERN_MEDIA_MAX_DIMENSION=4096 KERN_ME
 export APP_ENV=local APP_DEBUG=false APP_URL="http://127.0.0.1:$ADMINPORT" APP_KEY="base64:$(openssl rand -base64 32)" DB_CONNECTION=pgsql DB_HOST=127.0.0.1 DB_PORT="$PGPORT" DB_DATABASE=kern_test DB_USERNAME=kern_owner DB_PASSWORD="$PGPASSWORD" SESSION_DRIVER=database CACHE_STORE=array LOG_CHANNEL=stderr KERN_EDITOR_PASSWORD="$(openssl rand -hex 16)" KERN_PUBLISHER_PASSWORD="$(openssl rand -hex 16)" KERN_VIEWER_PASSWORD="$(openssl rand -hex 16)" KERN_LAYOUT_ADMIN_PASSWORD="$(openssl rand -hex 16)" KERN_RELEASE_ROOT="$RUN/releases"
 cd "$R"
 php artisan migrate --force --no-interaction
-if [[ "$MODE" == generic || "$MODE" == ui-generic || "$MODE" == media || "$MODE" == ui-media || "$MODE" == image-controls || "$MODE" == ui-image-controls || "$MODE" == ux-image-controls || "$MODE" == media-limits || "$MODE" == media-limits-invalid || "$MODE" == media-limit-transition || "$MODE" == ui-media-limits ]]; then
+if [[ "$MODE" == generic || "$MODE" == ui-generic || "$MODE" == media || "$MODE" == ui-media || "$MODE" == image-controls || "$MODE" == ui-image-controls || "$MODE" == ux-image-controls || "$MODE" == media-limits || "$MODE" == media-limits-invalid || "$MODE" == media-limit-transition || "$MODE" == ui-media-limits || "$MODE" == gallery || "$MODE" == ui-gallery ]]; then
     export KERN_DEMO_FIXTURES=false GUARD_DISPOSABLE=1 KERN_SITE_TITLE="Guard Generic Site" KERN_SITE_ORIGIN="https://guard-generic.example.test"
     php artisan db:seed --force --no-interaction
     php tests/fixtures/bootstrap-synthetic-actors.php
@@ -64,7 +64,7 @@ if [[ "$MODE" == generic || "$MODE" == ui-generic || "$MODE" == media || "$MODE"
       export CACHE_STORE=database
       python3 tests/guard-media/generate-fixtures.py "$RUN/media-fixtures"
       export GUARD_MEDIA_FIXTURE_ROOT="$RUN/media-fixtures"
-      if [[ "$MODE" == media-limits || "$MODE" == ui-media-limits ]]; then
+      if [[ "$MODE" == media-limits || "$MODE" == ui-media-limits || "$MODE" == gallery || "$MODE" == ui-gallery ]]; then
         export KERN_MEDIA_MAX_UPLOAD_BYTES=100000 KERN_MEDIA_MAX_DIMENSION=800 KERN_MEDIA_MAX_PIXELS=300000
       elif [[ "$MODE" == media-limits-invalid ]]; then
         export GUARD_MEDIA_INVALID_LIMITS=1 KERN_MEDIA_MAX_UPLOAD_BYTES=invalid KERN_MEDIA_MAX_DIMENSION=800 KERN_MEDIA_MAX_PIXELS=300000
@@ -113,6 +113,8 @@ case "$MODE" in
     ux-image-controls) node tests/frame/image-controls-ux.cjs | tee "$RUN/guard.log" ;;
     media-limits|media-limits-invalid) python3 tests/guard-image-controls/http-media-limits.py | tee "$RUN/guard.log" ;;
     ui-media-limits) node tests/guard-image-controls/ui-media-limits.cjs | tee "$RUN/guard.log" ;;
+    gallery) python3 tests/guard-gallery/http-gallery.py | tee "$RUN/guard.log" ;;
+    ui-gallery) node tests/guard-gallery/ui-gallery.cjs | tee "$RUN/guard.log" ;;
     media-limit-transition)
         export GUARD_MEDIA_LIMIT_STATE="$RUN/limit-state.json"
         python3 tests/guard-image-controls/http-media-limit-transition.py prepare | tee "$RUN/guard-prepare.log"
