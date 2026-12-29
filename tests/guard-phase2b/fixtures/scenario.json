@@ -21,7 +21,7 @@
     "field_text": "Guard literal <not-an-element> & safe text"
   },
   "directory": {
-    "count": 120,
+    "count": 125,
     "prefix": "/guard-studio-page-",
     "title_prefix": "Guard Studio page ",
     "duplicate_title_every": 10,
