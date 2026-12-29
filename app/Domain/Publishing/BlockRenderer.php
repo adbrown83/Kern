@@ -14,10 +14,10 @@ namespace App\Domain\Publishing;
  */
 final class BlockRenderer
 {
-    private const BLOCK_NAMES = ['paragraph', 'heading', 'image', 'group', 'list', 'list-item', 'buttons', 'button', 'columns', 'column', 'quote', 'separator', 'spacer'];
-    private const CONTAINERS = ['core/group','core/list','core/list-item','core/buttons','core/columns','core/column','core/quote'];
+    private const BLOCK_NAMES = ['paragraph', 'heading', 'image', 'group', 'list', 'list-item', 'buttons', 'button', 'columns', 'column', 'quote', 'separator', 'spacer','gallery'];
+    private const CONTAINERS = ['core/group','core/list','core/list-item','core/buttons','core/columns','core/column','core/quote','core/gallery'];
     private const REQUIRED_PARENTS = ['core/list-item'=>'core/list','core/button'=>'core/buttons','core/column'=>'core/columns'];
-    private const CHILD_TYPES = ['core/list'=>['core/list-item'],'core/list-item'=>['core/list'],'core/buttons'=>['core/button'],'core/columns'=>['core/column'],'core/quote'=>['core/paragraph']];
+    private const CHILD_TYPES = ['core/list'=>['core/list-item'],'core/list-item'=>['core/list'],'core/buttons'=>['core/button'],'core/columns'=>['core/column'],'core/quote'=>['core/paragraph'],'core/gallery'=>['core/image']];
     private const MAX_BYTES = 131072;
     private const MAX_BLOCKS = 128;
     private const MAX_DEPTH = 8;
@@ -92,13 +92,19 @@ final class BlockRenderer
      *
      * @return array{fragment:string,html:string,stylesheet_path:string}
      */
-    public function renderDocument(string $title, string $canonicalBody, array $approvedMediaMap, string $trustedThemeCss, ?SitePageContext $site = null, ?array $layout = null): array
+    public function renderDocument(string $title, string $canonicalBody, array $approvedMediaMap, string $trustedThemeCss, ?SitePageContext $site = null, ?array $layout = null,array $blockStyles=[]): array
     {
         $fragment = $this->render($canonicalBody, $approvedMediaMap);
         if (!preg_match('//u', $title) || strlen($title) > 250 || preg_match('/[\x00-\x1F\x7F]/', $title)) {
             $this->invalid('invalid_title', 'Invalid page title.');
         }
         $stylesheet = self::stylesheetPath($trustedThemeCss);
+        $blockLinks='';
+        if ($blockStyles!==[]||self::hasGalleryMarker($canonicalBody)) {
+            foreach (BlockStyles::validate($blockStyles,[$canonicalBody]) as $record) {
+                $blockLinks.='<link rel="stylesheet" href="'.$this->escape($record['path'])."\">\n";
+            }
+        }
         $safeTitle = $this->escape($title);
         $lang = $site === null ? 'en' : $this->escape($site->locale);
         $metadata = '';
@@ -136,14 +142,21 @@ final class BlockRenderer
         }
         $html = "<!doctype html>\n<html lang=\"".$lang."\">\n<head>\n<meta charset=\"utf-8\">\n"
             ."<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>".$safeTitle."</title>\n"
-            .$metadata."<link rel=\"stylesheet\" href=\"".$stylesheet."\">\n</head>\n"
+            .$metadata.$blockLinks."<link rel=\"stylesheet\" href=\"".$stylesheet."\">\n</head>\n"
             ."<body>".$header."<main ".$mainAttributes.">\n".$fragment."</main>".$footer."</body>\n</html>\n";
         return ['fragment' => $fragment, 'html' => $html, 'stylesheet_path' => $stylesheet];
     }
 
-    public function renderPage(string $title, string $canonicalBody, array $approvedMediaMap, string $trustedThemeCss, ?SitePageContext $site = null): string
+    public function renderPage(string $title, string $canonicalBody, array $approvedMediaMap, string $trustedThemeCss, ?SitePageContext $site = null,array $blockStyles=[]): string
     {
-        return $this->renderDocument($title, $canonicalBody, $approvedMediaMap, $trustedThemeCss, $site)['html'];
+        return $this->renderDocument($title, $canonicalBody, $approvedMediaMap, $trustedThemeCss, $site,null,$blockStyles)['html'];
+    }
+
+    /** Cheap canonical marker avoids parsing old non-Gallery documents solely
+     * for supplemental style detection; actual resolver uses pinned tree. */
+    public static function hasGalleryMarker(string $body): bool
+    {
+        return preg_match('~<!--[ \t\r\n]+wp:gallery[ \t\r\n]~',$body)===1;
     }
 
     public static function stylesheetPath(string $trustedThemeCss): string
@@ -285,6 +298,9 @@ final class BlockRenderer
             case 'core/image':
                 return $this->renderImage($attrs, $html, $media);
 
+            case 'core/gallery':
+                return $this->renderGallery($attrs,$children,$parts,$media,$depth,$count);
+
             case 'core/group':
                 $this->onlyKeys($attrs, ['layout']);
                 if (array_key_exists('layout', $attrs) && $attrs['layout'] !== ['type' => 'constrained']) {
@@ -383,6 +399,38 @@ final class BlockRenderer
             default:
                 $this->invalid('unsupported_block', 'Unsupported block in parsed document.');
         }
+    }
+
+    /** Native static Gallery: direct ordered registered Image children only. */
+    private function renderGallery(array $attrs,array $children,array $parts,array $media,int $depth,int &$count): string
+    {
+        $this->onlyKeys($attrs,['columns','imageCrop','linkTo','sizeSlug','layout','captionPosition']);
+        if (($attrs['linkTo']??null)!=='none'||($attrs['sizeSlug']??null)!=='full') $this->invalid('invalid_attributes','Gallery requires explicit full registered images without links.');
+        if (isset($attrs['layout'])&&$attrs['layout']!==['type'=>'flex']) $this->invalid('invalid_attributes','Only the native default flex Gallery layout is supported.');
+        if (array_key_exists('layout',$attrs)&&$attrs['layout']===null) $this->invalid('invalid_attributes','Invalid Gallery layout.');
+        if (array_key_exists('captionPosition',$attrs)&&$attrs['captionPosition']!=='outside') $this->invalid('invalid_attributes','Gallery captions must remain outside images.');
+        if (array_key_exists('imageCrop',$attrs)&&!is_bool($attrs['imageCrop'])) $this->invalid('invalid_attributes','Gallery crop preference must be boolean.');
+        $columns=$attrs['columns']??null;
+        if (array_key_exists('columns',$attrs)&&(!is_int($columns)||$columns<1||$columns>8)) $this->invalid('invalid_attributes','Gallery columns must be an integer between one and eight.');
+        if (count($children)<1||count($children)>12) $this->invalid('invalid_nesting','Gallery requires one to twelve direct managed Image children.');
+        foreach ($children as $child) {
+            if (($child['blockName']??null)!=='core/image'||!is_array($child['attrs']??null)||!is_string($child['innerHTML']??null)) $this->invalid('invalid_nesting','Only direct Image blocks are supported in Gallery.');
+            $image=$this->imageMarkup($child['attrs'],$child['innerHTML']);
+            if (!str_starts_with($image['path'],'/media/')||!MediaAssetPolicy::isRegistered($image['path'])||$image['id']===null
+                ||($child['attrs']['sizeSlug']??null)!=='full') $this->invalid('invalid_media_id','Gallery children must be registered full originals.');
+        }
+        $classes='wp-block-gallery has-nested-images columns-'.($columns===null?'default':$columns).(($attrs['imageCrop']??true)?' is-cropped':'');
+        $opening='<figure class="'.$classes.'">';
+        $shape=$this->blockShape($parts,$children);
+        if (!preg_match('~\A\s*'.preg_quote($opening,'~').'\s*(?:\x01\s*)+(?:<figcaption class="blocks-gallery-caption wp-element-caption">([^\x01]*?)</figcaption>\s*)?</figure>\s*\z~sD',$shape,$m)) $this->invalid('invalid_markup','Unexpected Gallery wrapper, children or caption.');
+        $caption='';
+        if (array_key_exists(1,$m)) {
+            if (strlen($m[1])>2000) $this->invalid('invalid_markup','Gallery caption exceeds the supported limit.');
+            $safe=$this->renderRichText($m[1]);
+            if (!$this->hasText($safe)) $this->invalid('invalid_markup','Gallery caption must contain meaningful text or be omitted.');
+            $caption='<figcaption class="blocks-gallery-caption wp-element-caption">'.$safe."</figcaption>\n";
+        }
+        return $opening."\n".$this->renderChildren($children,$media,$depth,$count,'core/gallery').$caption."</figure>\n";
     }
 
     private function blockShape(array $parts, array $children): string

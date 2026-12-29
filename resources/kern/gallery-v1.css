@@ -1,0 +1,67 @@
+/* Kern Gallery v1: original shared presentation for the bounded native
+   Gallery block. No WordPress stylesheet copied; no external assets/scripts. */
+.kern-content figure.wp-block-gallery.has-nested-images {
+  --kern-gallery-columns:3;
+  display:grid;
+  grid-template-columns:repeat(var(--kern-gallery-columns),minmax(0,1fr));
+  align-items:start;
+  gap:var(--kern-space-2,1rem);
+  margin:var(--kern-space-2,1rem) 0;
+  max-width:100%;
+  min-width:0;
+}
+.kern-content .wp-block-gallery.has-nested-images.columns-1 {--kern-gallery-columns:1}
+.kern-content .wp-block-gallery.has-nested-images.columns-2 {--kern-gallery-columns:2}
+.kern-content .wp-block-gallery.has-nested-images.columns-3 {--kern-gallery-columns:3}
+.kern-content .wp-block-gallery.has-nested-images.columns-4 {--kern-gallery-columns:4}
+.kern-content .wp-block-gallery.has-nested-images.columns-5 {--kern-gallery-columns:5}
+.kern-content .wp-block-gallery.has-nested-images.columns-6 {--kern-gallery-columns:6}
+.kern-content .wp-block-gallery.has-nested-images.columns-7 {--kern-gallery-columns:7}
+.kern-content .wp-block-gallery.has-nested-images.columns-8 {--kern-gallery-columns:8}
+.kern-content .wp-block-gallery.has-nested-images.columns-default:not(:has(>figure.wp-block-image:nth-of-type(3))) {--kern-gallery-columns:2}
+.kern-content .wp-block-gallery.has-nested-images.columns-default:not(:has(>figure.wp-block-image:nth-of-type(2))) {--kern-gallery-columns:1}
+
+.kern-content .wp-block-gallery.has-nested-images > figure.wp-block-image {
+  box-sizing:border-box;
+  margin:0;
+  min-width:0;
+  width:100%;
+  max-width:100%;
+  overflow-wrap:anywhere;
+}
+.kern-content .wp-block-gallery.has-nested-images > figure.wp-block-image img {
+  display:block;
+  max-width:100%;
+  width:100%;
+  height:auto;
+}
+.kern-content .wp-block-gallery.has-nested-images.is-cropped > figure.wp-block-image img {
+  aspect-ratio:1;
+  object-fit:cover;
+}
+/* Inline numeric native Image controls remain the higher-priority explicit
+   per-use values. Captions stay readable outside the image for this subset. */
+.kern-content .wp-block-gallery.has-nested-images .wp-element-caption {
+  position:static;
+  display:block;
+  max-width:100%;
+  margin:.5rem 0 0;
+  color:inherit;
+  background:none;
+  text-align:start;
+  overflow-wrap:anywhere;
+}
+.kern-content .wp-block-gallery.has-nested-images > figcaption.blocks-gallery-caption {
+  grid-column:1 / -1;
+  margin:0;
+}
+@media (max-width:600px) {
+  .kern-content .wp-block-gallery.has-nested-images:is(.columns-3,.columns-4,.columns-5,.columns-6,.columns-7,.columns-8,.columns-default:has(>figure.wp-block-image:nth-of-type(2))) {
+    --kern-gallery-columns:2;
+  }
+}
+@media (max-width:360px) {
+  .kern-content figure.wp-block-gallery.has-nested-images {
+    grid-template-columns:minmax(0,1fr);
+  }
+}
