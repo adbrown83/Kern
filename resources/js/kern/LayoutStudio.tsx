@@ -62,7 +62,7 @@ export function LayoutEditor({initial,theme,types,latest:initialLatest,FixtureEd
   const needsReview=entry.source_changed;
   const editable=entry.capabilities.can_edit&&!!theme.stylesheet;
   const canSave=editable&&ready&&!invalid&&!conflict&&!saving&&(dirty||needsReview&&reviewed)&&(!needsReview||reviewed);
-  const canPreview=!!entry.draft&&ready&&!dirty&&!invalid&&!saving&&!needsReview&&!conflict&&!!theme.stylesheet;
+  const canPreview=!!entry.draft&&(!editable||ready)&&!dirty&&!invalid&&!saving&&!needsReview&&!conflict&&!!theme.stylesheet;
   const canPublish=canPreview&&entry.capabilities.can_publish&&entry.draft?.id!==entry.published_revision_id&&latest!==undefined&&latest?.status!=='pending'&&!!latest?.active_release_id;
   const onReady=useCallback(()=>setReady(true),[]),onInvalid=useCallback((value:boolean)=>setInvalid(value),[]),onBody=useCallback((value:string)=>setBody(value),[]);
   useEffect(()=>()=>operation.current?.abort(),[]);
@@ -115,7 +115,7 @@ export function LayoutEditor({initial,theme,types,latest:initialLatest,FixtureEd
     }catch{setError('Published status changed, but the layout could not be refreshed. Reopen before making another change.');setConflict(true);}
   }
   function reload(){if(dirty&&!window.confirm('Discard the unfinished working layout and reopen its saved version?'))return;allowUnload.current=true;window.location.reload();}
-  const status=invalid?'Unsupported or invalid layout blocks.':!ready?'Opening layout editor…':saving?'Saving layout draft…':dirty?'Unsaved layout changes':entry.draft?entry.draft.id===entry.published_revision_id?'This layout revision is live.':'Layout draft saved. Not live.':'Theme default (no override draft)';
+  const status=invalid?'Unsupported or invalid layout blocks.':editable&&!ready?'Opening layout editor…':saving?'Saving layout draft…':dirty?'Unsaved layout changes':entry.draft?entry.draft.id===entry.published_revision_id?'This layout revision is live.':'Layout draft saved. Not live.':'Theme default (no override draft)';
   return <StudioShell types={types} layoutActive canViewLayouts mainId="main-editor" editor
     topbar={<><div><p className="studio-breadcrumb">Website <span aria-hidden="true">/</span><a href={'/admin/layouts?theme_version='+encodeURIComponent(theme.theme_version)}>Layouts</a><span aria-hidden="true">/</span><strong>{entry.label}</strong></p>
       <p role="status" className="studio-status-text">{status}</p></div>
@@ -137,9 +137,12 @@ export function LayoutEditor({initial,theme,types,latest:initialLatest,FixtureEd
       onCloseReview={()=>setReview(null)} onPublished={()=>void onPublished()} publish={publishSite} reconcile={reconcileSite}/>
     <div className={'studio-editor-grid'+(inspector?'':' studio-inspector-collapsed')}>
       <div className="studio-canvas-column"><section className="studio-canvas-frame" aria-label="Layout content">
-        <FixtureEditor key={entry.kind+':'+entry.id+':'+mount} initialMarkup={initialBody.current} mode={entry.kind} layoutEntryId={entry.id}
+        {editable?<FixtureEditor key={entry.kind+':'+entry.id+':'+mount} initialMarkup={initialBody.current} mode={entry.kind} layoutEntryId={entry.id}
           layoutFields={entry.layout_fields} layoutParts={entry.layout_parts} layoutStylesheet={theme.stylesheet}
-          readOnly={!editable} onReady={onReady} onInvalidBlocks={onInvalid} onPersistentMarkupChange={onBody}/>
+          readOnly={false} onReady={onReady} onInvalidBlocks={onInvalid} onPersistentMarkupChange={onBody}/>:<div className="studio-context-notice">
+          <p>This layout is read-only for your account. Review the exact saved revision using Preview; editing and reset require layout permissions.</p>
+          {entry.draft?<details><summary>Saved layout markup (read-only)</summary><pre className="studio-readonly-markup">{entry.draft.body}</pre></details>:<p>No override draft exists.</p>}
+        </div>}
       </section></div>
       {inspector&&<aside id="layout-inspector" className="studio-inspector"><h2>Layout details</h2><p>{entry.label}</p>
         <dl className="studio-layout-metadata"><dt>Kind</dt><dd>{modeName(entry.kind)}</dd><dt>Theme source</dt><dd>{entry.source.theme_version}</dd>
