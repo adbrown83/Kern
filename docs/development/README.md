@@ -3,7 +3,7 @@ Laravel Gutenberg CMS
 
 ## Native editor tools and content focus
 
-Studio opens ordinary content in a focused editable body, with persistent native Add block, Outline, selected supported settings and explicit Show Site Context. See [actual editor discoverability evidence](../architecture/editor-discoverability.md), including 39 actual integrated private interactions, 13 supplemental compact keyboard checks, and prior full-theme/Image parity regressions. The context toggle is visual only and does not alter saved content or publication.
+Studio opens ordinary content in a focused editable body, with native Add Block and Outline in a dedicated left editing rail, a separate right Details/Block inspector, one exact return breadcrumb, and explicit Show Site Context. Current actual Editor-role testing passed 80 integrated private checks and 39 compact Gallery checks. See [actual editor discoverability evidence](../architecture/editor-discoverability.md) for current scope and prior full-theme/Image/Gallery regression evidence. The context toggle is visual only and does not alter saved content or publication. New style overrides are not included in this gate.
 
 ## First-run neutral Home and 404 drafts
 

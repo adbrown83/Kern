@@ -39,6 +39,7 @@ import {protectedContext,verifiedStylesheet} from '../../resources/js/kern/siteC
 
 const query=new URLSearchParams(location.search);
 const mode=query.get('mode')??'expanded';
+const dock=query.get('dock')==='1',compact=query.get('compact')==='1';
 const entryId=query.get('entry')??'header';
 const key='quill-phase2-fixture:'+mode;
 const defaults:Record<string,string>={
@@ -66,6 +67,10 @@ function Harness(){
   const [invalid,setInvalid]=useState(false);
   const [contextValid,setContextValid]=useState(false);
   const [overrideContext,setOverrideContext]=useState<SiteEditorContext|undefined>(undefined);
+  const [rail,setRail]=useState<HTMLDivElement|null>(null),[inspector,setInspector]=useState<HTMLDivElement|null>(null);
+  const [railVisible,setRailVisible]=useState(true);
+  const [lastSelection,setLastSelection]=useState<string|null>(null),[railInsertions,setRailInsertions]=useState(0),[inspectorOpens,setInspectorOpens]=useState(0);
+  const onRailInsert=useCallback(()=>{setRailInsertions(n=>n+1);if(compact)setRailVisible(false)},[]),onInspectorOpen=useCallback(()=>setInspectorOpens(n=>n+1),[]);
   const markReady=useCallback(()=>setReady(true),[]);
   const save=()=>{if(ready&&!invalid){localStorage.setItem(key,dirtyBody);setSaved(dirtyBody)}};
   const reopen=()=>{const next=load();setReady(false);setInvalid(false);setInitial(next);setDirtyBody(next);setSaved(next);setMount(n=>n+1)};
@@ -79,7 +84,12 @@ function Harness(){
       <button type="button" onClick={()=>setOverrideContext(badCtx)}>Use invalid fragment</button>
       <button type="button" onClick={()=>setOverrideContext(ctx)}>Restore verified context</button></>}
     <p id="harness-status" role="status">{ready?'Editor ready':'Editor not ready'} / {invalid?'Invalid':'Valid'} / {dirtyBody===saved?'Clean':'Dirty'}</p>
-    <FixtureEditor key={mount} initialMarkup={initial} enableManagedMedia={mode==='managedImage'||query.get('media')==='1'} mode={editorMode} layoutFields={layoutFields} layoutParts={layoutParts} layoutEntryId={sourceContract?.layoutEntryId??(mode==='part'?entryId:undefined)} siteContext={overrideContext??(mode==='actualPress'?(window as unknown as {__quillPressContext?:SiteEditorContext}).__quillPressContext:mode==='context'||mode==='layout'||mode==='part'?ctx:mode==='badContext'?badCtx:mode==='badStyle'?badStyle:undefined)} onPersistentMarkupChange={setDirtyBody} onReady={markReady} onInvalidBlocks={setInvalid} onContextValidity={setContextValid}/>
+    {dock&&<p id="dock-observation" data-selected={lastSelection??''} data-insertions={railInsertions} data-inspector-opens={inspectorOpens}>Synthetic mount observations, not a second editor.</p>}
+    <div className={dock?'test-dock-shell'+(compact?' test-dock-compact':''):undefined}>
+      {dock&&<aside hidden={!railVisible} aria-label="Synthetic editing rail"><div id="test-editor-rail" ref={setRail}/></aside>}
+      <div className="test-dock-canvas"><FixtureEditor key={mount} initialMarkup={initial} enableManagedMedia={mode==='managedImage'||query.get('media')==='1'} mode={editorMode} layoutFields={layoutFields} layoutParts={layoutParts} layoutEntryId={sourceContract?.layoutEntryId??(mode==='part'?entryId:undefined)} siteContext={overrideContext??(mode==='actualPress'?(window as unknown as {__quillPressContext?:SiteEditorContext}).__quillPressContext:mode==='context'||mode==='layout'||mode==='part'?ctx:mode==='badContext'?badCtx:mode==='badStyle'?badStyle:undefined)} onPersistentMarkupChange={setDirtyBody} onReady={markReady} onInvalidBlocks={setInvalid} onContextValidity={setContextValid} editorRailTarget={dock?rail:undefined} onEditorRailInsert={dock?onRailInsert:undefined} editorInspectorTarget={dock?inspector:undefined} onEditorInspectorOpen={dock?onInspectorOpen:undefined} onEditorSelectionChange={dock?setLastSelection:undefined}/></div>
+      {dock&&<aside aria-label="Synthetic block inspector"><div id="test-block-inspector" ref={setInspector}/></aside>}
+    </div>
     <label htmlFor="canonical">Working canonical body</label><textarea id="canonical" readOnly value={dirtyBody} rows={6}/>
   </div>;
 }

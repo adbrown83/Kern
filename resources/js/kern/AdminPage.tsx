@@ -17,7 +17,7 @@ type FixtureEditorProps = {
   onPersistentMarkupChange:(markup:string)=>void;
   onReady:()=>void;
   onInvalidBlocks:(invalid:boolean)=>void;
-  readOnly:boolean;siteContext?:SiteEditorContext;onContextValidity?:(valid:boolean)=>void;enableManagedMedia?:boolean;expectsGalleryStyle?:boolean;
+  readOnly:boolean;siteContext?:SiteEditorContext;onContextValidity?:(valid:boolean)=>void;enableManagedMedia?:boolean;expectsGalleryStyle?:boolean;editorRailTarget?:HTMLElement|null;editorInspectorTarget?:HTMLElement|null;onEditorRailInsert?:()=>void;onEditorRailClose?:()=>void;onEditorInspectorOpen?:()=>void;onEditorSelectionChange?:(id:string|null)=>void;
 };
 type Props = {
   initialPage:PageRecord;
@@ -75,12 +75,53 @@ export function AdminPage(props:Props) {
   const initialMarkup = useRef(props.initialPage.draft.body); // Never reset the editor after Save.
   const operation = useRef<AbortController|null>(null);
   const allowUnload = useRef(false);
-  const [inspectorOpen,setInspectorOpen]=useState(()=>window.matchMedia('(min-width: 769px)').matches);
-  const inspectorToggle=useRef<HTMLButtonElement>(null);
-  function showInspector(open:boolean){setInspectorOpen(open);if(!window.matchMedia('(max-width: 768px)').matches)return;
-    requestAnimationFrame(()=>{const target=open?document.getElementById('studio-inspector-heading'):inspectorToggle.current;
-      target?.focus({preventScroll:true});target?.scrollIntoView({block:'start'});});
-  }
+  const [inspectorOpen,setInspectorOpen]=useState(()=>window.matchMedia('(min-width: 1281px)').matches);
+  const [inspectorPanel,setInspectorPanel]=useState<'details'|'block'>('details');
+  const [editorRailOpen,setEditorRailOpen]=useState(()=>window.matchMedia('(min-width: 901px)').matches);
+  const [editorRailTarget,setEditorRailTarget]=useState<HTMLDivElement|null>(null);
+  const [editorInspectorTarget,setEditorInspectorTarget]=useState<HTMLDivElement|null>(null);
+  const inspectorToggle=useRef<HTMLButtonElement>(null),railToggle=useRef<HTMLButtonElement>(null);
+  const detailsTab=useRef<HTMLButtonElement>(null),blockTab=useRef<HTMLButtonElement>(null);
+  const showRail=useCallback((open:boolean)=>{
+    setEditorRailOpen(open);
+    if(open&&window.matchMedia('(max-width: 1280px)').matches)setInspectorOpen(false);
+    requestAnimationFrame(()=>{if(!open){railToggle.current?.focus({preventScroll:true});return;}
+      if(window.matchMedia('(max-width: 900px)').matches){
+        const target=document.querySelector<HTMLElement>('#kern-content-editor-rail [role=tab][aria-selected=true]')??document.getElementById('studio-editor-rail-heading');
+        target?.focus({preventScroll:true});target?.scrollIntoView({block:'nearest'});
+      }});
+  },[]);
+  const closeRailAfterInsert=useCallback(()=>{if(window.matchMedia('(max-width: 900px)').matches)setEditorRailOpen(false);},[]);
+  const closeRail=useCallback(()=>showRail(false),[showRail]);
+  const showInspector=useCallback((open:boolean)=>{
+    setInspectorOpen(open);
+    if(open&&window.matchMedia('(max-width: 1280px)').matches)setEditorRailOpen(false);
+    requestAnimationFrame(()=>{
+      if(!open){inspectorToggle.current?.focus({preventScroll:true});return;}
+      if(window.matchMedia('(max-width: 1280px)').matches){
+        const target=document.getElementById('studio-inspector-heading');target?.focus({preventScroll:true});target?.scrollIntoView({block:'start'});
+      }});
+  },[]);
+  const openBlockInspector=useCallback(()=>{setInspectorPanel('block');showInspector(true);},[showInspector]);
+  const selectedNativeId=useRef<string|null>(null);
+  const onEditorSelection=useCallback((id:string|null)=>{
+    if(selectedNativeId.current===id)return;selectedNativeId.current=id;
+    if(id)setInspectorPanel('block');
+  },[]);
+  useEffect(()=>{
+    const compact=window.matchMedia('(max-width: 1280px)');
+    const changed=(e:MediaQueryListEvent)=>{if(e.matches)setInspectorOpen(false);};
+    compact.addEventListener('change',changed);return()=>compact.removeEventListener('change',changed);
+  },[]);
+  useEffect(()=>{
+    if(!Object.keys(s.fieldErrors).length)return;
+    // Metadata save errors remain visible and recoverable even when the
+    // current native selection had switched the inspector to Block.
+    setInspectorPanel('details');setInspectorOpen(true);
+    if(window.matchMedia('(max-width: 1280px)').matches)setEditorRailOpen(false);
+  },[s.fieldErrors]);
+  function chooseInspectorTab(panel:'details'|'block',focus=false){setInspectorPanel(panel);if(focus)requestAnimationFrame(()=>{(panel==='details'?detailsTab:blockTab).current?.focus();});}
+  function inspectorTabKey(e:React.KeyboardEvent){if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();chooseInspectorTab(e.key==='Home'?'details':e.key==='End'?'block':inspectorPanel==='details'?'block':'details',true);}}
   const [reviewOpen,setReviewOpen]=useState(false);
   const [context,setContext]=useState(props.initialContext);
   const [contextLoading,setContextLoading]=useState(false);
@@ -211,7 +252,11 @@ export function AdminPage(props:Props) {
   const bodyEditor=<section aria-label="Page content" className="studio-canvas-frame">
     <FixtureEditor key={s.page.id} initialMarkup={initialMarkup.current}
       onPersistentMarkupChange={onMarkup} onReady={onReady} onInvalidBlocks={onInvalid}
-      readOnly={!editable} siteContext={context?.context} onContextValidity={setContextVerified} enableManagedMedia={!!props.contentType} expectsGalleryStyle={/<!-- wp:gallery(?:\s|-->)/.test(s.page.draft.body)}/>
+      readOnly={!editable} siteContext={context?.context} onContextValidity={setContextVerified} enableManagedMedia={!!props.contentType} expectsGalleryStyle={/<!-- wp:gallery(?:\s|-->)/.test(s.page.draft.body)}
+      editorRailTarget={props.contentType&&props.contentTypes?editorRailTarget:undefined}
+      editorInspectorTarget={props.contentType&&props.contentTypes?editorInspectorTarget:undefined}
+      onEditorRailInsert={closeRailAfterInsert} onEditorRailClose={closeRail}
+      onEditorInspectorOpen={openBlockInspector} onEditorSelectionChange={onEditorSelection}/>
   </section>;
   if(props.contentType&&props.contentTypes){
     const type=props.contentType.type;
@@ -221,30 +266,32 @@ export function AdminPage(props:Props) {
     const effective=context?.template_id;
     const title=s.workingTitle.trim()||s.page.title;
     return <StudioShell types={props.contentTypes} active={type} canViewLayouts={props.siteTheme?.capabilities.can_view_layouts}
-      mainId="main-editor" editor topbar={<>
+      mainId="main-editor" editor editorRail={{open:editable&&editorRailOpen,onMount:setEditorRailTarget,onClose:closeRail}} topbar={<>
         <div className="studio-editor-heading"><p className="studio-breadcrumb"><span>Content</span><span aria-hidden="true">/</span><a href={back}>{props.contentType.plural_label}</a><span aria-hidden="true">/</span><strong>{title}</strong></p>
-          <div className="studio-compact-status" data-state={s.invalidBlocks||s.error||publicationUnresolved?'error':dirty||savedButNotLive?'draft':'live'}>{statusRegion}</div></div>
+          <div className="studio-compact-status" data-state={s.invalidBlocks||s.error||publicationUnresolved?'error':dirty||savedButNotLive?'draft':'live'}>{statusRegion}</div>
+          {context&&<small className="studio-editor-context-summary">Saved layout · {context.template_id} · theme {context.theme_version}</small>}</div>
         <div className="studio-editor-actions" aria-label="Editor actions">
+          {editable&&<button ref={railToggle} type="button" className="studio-button studio-secondary" aria-expanded={editorRailOpen} aria-controls="studio-editor-rail" onClick={()=>showRail(!editorRailOpen)}><StudioIcon name="menu"/>Editing tools</button>}
+          <button className="studio-button studio-secondary" type="button" ref={inspectorToggle} aria-expanded={inspectorOpen} aria-controls="studio-inspector" onClick={()=>showInspector(!inspectorOpen)}><StudioIcon name="details"/>Inspector</button>
           {allowPreview?<a className="studio-button" href={previewUrl} target="_blank" rel="noopener noreferrer">
             <StudioIcon name="external" size={15}/>Preview <span className="kern-sr-only">(opens saved revision in a new tab)</span></a>:<button className="studio-button" type="button" disabled title="Save draft before previewing.">Preview</button>}
           <button type="button" className="studio-button" onClick={save} disabled={!allowSave} aria-busy={s.save.kind==='saving'}>Save draft</button>
           {publishingAllowed&&<button className="kern-admin-primary" type="button" onClick={()=>setReviewOpen(true)} disabled={!allowPublish} aria-busy={publicationBusy}>Review changes</button>}
         </div></>}>
       <h1 className="kern-sr-only">Edit {props.contentType.label.toLowerCase()}</h1>
-      <div className="studio-editor-subbar">
-        <a className="studio-button studio-secondary" href={back}><StudioIcon name="back" size={16}/>Back to {props.contentType.plural_label.toLowerCase()}</a>
-        <div className="studio-context-label"><span>Content mode</span>{context&&<small>Saved layout · {context.template_id} · theme {context.theme_version}</small>}</div>
-        <button className="studio-button studio-secondary" type="button" ref={inspectorToggle} aria-expanded={inspectorOpen} aria-controls="studio-inspector" onClick={()=>showInspector(!inspectorOpen)}>
-          <StudioIcon name="details"/>Details</button>
-      </div>
       {props.contentType.active===false&&<p role="status" className="studio-context-notice">Unavailable in active theme. Existing records are retained. Editing and publication require reactivating a compatible approved theme.</p>}
       {props.contentType.active!==false&&(contextLoading||contextError||(!contextVerified&&editable&&!!context))&&<div className="studio-context-notice">
         {contextLoading?<p role="status">Loading the exact saved site context…</p>:<><p role="alert">{contextError||"The exact site canvas has not been verified. Saving and exact saved-revision preview remain available; review is unavailable until the site context is verified."}</p><button className="studio-button" type="button" onClick={()=>void refreshContext()}>Retry site context</button></>}
       </div>}
       <div className={'studio-editor-grid'+(inspectorOpen?'':' studio-inspector-collapsed')}>
         <div className="studio-canvas-column">{bodyEditor}</div>
-        {inspectorOpen&&<aside className="studio-inspector" id="studio-inspector" aria-labelledby="studio-inspector-heading">
-          <div className="studio-inspector-heading"><h2 tabIndex={-1} id="studio-inspector-heading">Details</h2><button type="button" className="studio-button studio-inspector-return" onClick={()=>showInspector(false)}>Back to editor</button></div>
+        <aside className="studio-inspector studio-editor-inspector" id="studio-inspector" aria-labelledby="studio-inspector-heading" hidden={!inspectorOpen}>
+          <div className="studio-inspector-heading"><h2 tabIndex={-1} id="studio-inspector-heading">Inspector</h2><button type="button" className="studio-icon-button studio-inspector-close" aria-label="Close inspector" onClick={()=>showInspector(false)}><StudioIcon name="close"/></button></div>
+          <div role="tablist" aria-label="Inspector panels" className="studio-inspector-tabs" onKeyDown={inspectorTabKey}>
+            <button type="button" id="studio-inspector-details-tab" role="tab" ref={detailsTab} aria-selected={inspectorPanel==='details'} aria-controls="studio-inspector-details-panel" tabIndex={inspectorPanel==='details'?0:-1} onClick={()=>chooseInspectorTab('details')}>Details</button>
+            <button type="button" id="studio-inspector-block-tab" role="tab" ref={blockTab} aria-selected={inspectorPanel==='block'} aria-controls="studio-inspector-block-panel" tabIndex={inspectorPanel==='block'?0:-1} onClick={()=>chooseInspectorTab('block')}>Block</button>
+          </div>
+          <div id="studio-inspector-details-panel" role="tabpanel" aria-labelledby="studio-inspector-details-tab" hidden={inspectorPanel!=='details'}>
           <ContentFields descriptor={props.contentType} title={s.workingTitle} path={s.workingPath} fields={s.workingFields} errors={s.fieldErrors}
             readOnly={!editable} pathReadOnly={['/','/404','/kern-fixture'].includes(s.page.path??'')}
             onTitle={title=>dispatch({type:'edit_title',title})} onPath={path=>dispatch({type:'edit_path',path})}
@@ -268,7 +315,12 @@ export function AdminPage(props:Props) {
             <p className="kern-admin-meta">Saved revision: <code>{s.page.draft.id}</code></p>
             <p className="kern-admin-meta">Live revision: <code>{s.page.published_revision_id??'None yet'}</code></p>
           </details>
-        </aside>}
+          </div>
+          <div id="studio-inspector-block-panel" role="tabpanel" aria-labelledby="studio-inspector-block-tab" hidden={inspectorPanel!=='block'}>
+            {!editable&&<p className="studio-status-text">Block editing is unavailable for this record.</p>}
+            <div id="kern-content-block-inspector" className="studio-block-inspector-content" ref={setEditorInspectorTarget}/>
+          </div>
+        </aside>
       </div>
       {reviewOpen&&<ReviewDialog title="Review changes" onClose={()=>setReviewOpen(false)} actions={<><button className="studio-button" onClick={()=>setReviewOpen(false)}>Cancel</button><button type="button" className="kern-admin-primary" disabled={!allowPublish} onClick={()=>{setReviewOpen(false);void publish();}}>Publish</button></>}>
         <p>Publish the exact saved revision below. Other unpublished drafts and layout overrides will not be selected.</p>
