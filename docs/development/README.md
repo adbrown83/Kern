@@ -1,6 +1,10 @@
 # Kern
 Laravel Gutenberg CMS
 
+## Native editor tools and content focus
+
+Studio opens ordinary content in a focused editable body, with persistent native Add block, Outline, selected supported settings and explicit Show Site Context. See [actual editor discoverability evidence](../architecture/editor-discoverability.md), including 39 actual integrated private interactions, 13 supplemental compact keyboard checks, and prior full-theme/Image parity regressions. The context toggle is visual only and does not alter saved content or publication.
+
 ## First-run neutral Home and 404 drafts
 
 After importing the approved starter theme and provisioning a real publisher, explicitly run `php artisan kern:site:init --admin-email=your-existing-publisher@example.test` (or the equivalent `./vendor/bin/sail artisan ...` in an already configured Sail checkout). This creates only missing neutral private Home and 404 drafts, preserves existing content and does not publish. See the [safe first-run setup](../architecture/site-initialization.md). The future installer will invoke this same service after authorized account creation. Historical phase evidence below describes normal seeding before the optional initializer existed.

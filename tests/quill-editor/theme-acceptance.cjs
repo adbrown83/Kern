@@ -26,6 +26,9 @@ const key='quill-phase2-fixture:';
  const check=s=>console.log('PASS '+s);
  try {
    await open('context');
+   await page.getByText('Context verified',{exact:true}).waitFor();
+   assert.equal(await canvas.locator('[data-kern-protected]').count(),0);
+   await page.getByRole('button',{name:'Show Site Context',exact:true}).click();
    await canvas.locator('[data-kern-protected=header_html]').waitFor();
    assert.equal((await canvas.locator('header[data-kern-protected]').innerText()).replace(/\s+/g,' '),'Protected site title Home About');
    assert.equal(await canvas.locator('footer[data-kern-protected]').innerText(),'Protected footer text');
@@ -65,7 +68,7 @@ const key='quill-phase2-fixture:';
    const p=canvas.locator('[data-type="core/paragraph"][contenteditable=true]').first();
    const initial=await body();await p.click();await p.press('End');await page.keyboard.insertText(' In context.');await save();
    const edited=await body();assert.ok(edited.includes('In context.'));assert.ok(!edited.includes('Protected site title'));
-   await open('context');assert.equal(await body(),edited);await canvas.locator('header[data-kern-protected]').waitFor();assert.equal(await canvas.locator('footer[data-kern-protected]').innerText(),'Protected footer text');
+   await open('context');assert.equal(await body(),edited);await page.getByRole('button',{name:'Show Site Context',exact:true}).click();await canvas.locator('header[data-kern-protected]').waitFor();assert.equal(await canvas.locator('footer[data-kern-protected]').innerText(),'Protected footer text');
    check('Actual body editing, save/reopen excludes all protected layout markup from persisted canonical body');
    // Actual computed theme style; compare against a plain static synthetic reference with exactly the same fixture CSS bytes.
    const presentation=await page.evaluate(()=>window.quillAcceptance.siteContext);

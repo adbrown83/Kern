@@ -34,6 +34,7 @@ const columns=el=>Array.from(el.children).filter(c=>c.classList.contains('wp-blo
    await ctx.route('**/*',async route=>{const u=new URL(route.request().url());if(u.origin===origin.origin||['blob:','data:','about:'].includes(u.protocol))await route.continue();else await route.abort()});
    await editor.goto(origin.origin+'/?mode=actualPress'+(process.env.QUILL_MANAGED_MEDIA==='1'?'&media=1':''),{waitUntil:'networkidle'});
    const canvas=editor.frameLocator('iframe[name=editor-canvas]');
+   await editor.getByRole('button',{name:'Show Site Context',exact:true}).click();
    await canvas.locator('header[data-kern-protected]').waitFor();
    assert.match(await editor.locator('#harness-status').innerText(),/Editor ready \/ Valid \/ Clean/);
    const canonical=await editor.locator('#canonical').inputValue();

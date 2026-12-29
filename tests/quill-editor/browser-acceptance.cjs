@@ -100,13 +100,21 @@ const check=(message)=>{report.push(message);console.log('PASS '+message)};
    await ctx.grantPermissions(['clipboard-read','clipboard-write'],{origin:origin.origin});
    const source=canvas.locator('[data-type="core/column"] [data-type="core/paragraph"][contenteditable=true]').first();
    const expectedCopy=await source.innerText();
-   await source.click();await source.press('Home');await source.press('Shift+End');
+   // Select the intended block in the genuine Outline first. A floating
+   // toolbar from a neighboring block can overlap the intended paragraph.
+   const outlineSelect=async (block)=>{
+     const id=await block.getAttribute('id');assert.ok(id);
+     await page.getByRole('button',{name:'Outline',exact:true}).click();
+     await page.locator('.kern-block-outline').locator('a[href="#'+id+'"]').click();
+     await page.getByRole('button',{name:'Outline',exact:true}).click();
+   };
+   await outlineSelect(source);await source.click();await source.press('Home');await source.press('Shift+End');
    assert.equal(await source.evaluate(el=>el.ownerDocument.getSelection().toString()),expectedCopy);
    await page.keyboard.press('Control+c');
    const clip=await page.evaluate(()=>navigator.clipboard.readText());
    assert.ok(clip.includes(expectedCopy),'Actual copy from column rich text reached browser clipboard');
    const destination=canvas.locator('[data-type="core/quote"] [data-type="core/paragraph"][contenteditable=true]');
-   await destination.click();await destination.press('End');await page.keyboard.press('Control+v');
+   await outlineSelect(destination);await destination.click();await destination.press('End');await page.keyboard.press('Control+v');
    assert.ok((await canonical()).includes(expectedCopy));
    assert.ok((await destination.innerText()).includes(expectedCopy),'Actual paste should insert the copied text into quote');
    await save();
