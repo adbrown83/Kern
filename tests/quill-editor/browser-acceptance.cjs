@@ -150,6 +150,44 @@ const check=(message)=>{report.push(message);console.log('PASS '+message)};
    assert.ok((await canonical()).includes('Started from an empty document.'),await status());await save();
    check('Empty document mounts editor with explicit Add paragraph action creating a real stock Gutenberg block and enabling valid save');
 
+   // Create new blocks rather than relying only on seeded fixtures. The
+   // stock slash suggestion may render in a portal with no button role, but
+   // the actual keyboard Enter hotkey reliably chooses the sole result.
+   await page.evaluate(k=>localStorage.removeItem(k),key+'emptyParagraph');
+   await open('emptyParagraph');
+   const slashList=canvas.locator('[data-type="core/paragraph"][contenteditable=true]').first();
+   await slashList.click();await page.keyboard.type('/list');
+   await page.getByText('List',{exact:true}).first().waitFor({state:'visible',timeout:5000});
+   await page.keyboard.press('Enter');
+   const freshItem=canvas.locator('[data-type="core/list-item"]').first().locator('[contenteditable=true]');
+   await freshItem.waitFor({state:'visible'});
+   await freshItem.click();await page.keyboard.insertText('Created by keyboard slash inserter');
+   assert.ok((await canonical()).includes('<li>Created by keyboard slash inserter</li>'));
+   await save();const newList=await canonical();await open('emptyParagraph');
+   assert.equal(await canonical(),newList);
+   assert.ok((await canvas.locator('[data-type="core/list"]').innerText()).includes('Created by keyboard slash inserter'));
+   check('Actual native slash menu keyboard Enter creates a new stock list from a blank paragraph, valid item save and reload');
+
+   await page.evaluate(k=>localStorage.removeItem(k),key+'emptyParagraph');
+   await open('emptyParagraph');
+   const slashButtons=canvas.locator('[data-type="core/paragraph"][contenteditable=true]').first();
+   await slashButtons.click();await page.keyboard.type('/buttons');
+   await page.getByText('Buttons',{exact:true}).first().waitFor({state:'visible',timeout:5000});
+   await page.keyboard.press('Enter');
+   const newButton=canvas.locator('[data-type="core/button"]').first().locator('[contenteditable=true]');
+   await newButton.waitFor({state:'visible'});await newButton.click();await page.keyboard.insertText('New CTA');
+   assert.match(await status(),/Invalid/);
+   // An unlinked new stock Button has no visible Link toolbar until valid.
+   // Gutenberg's normal link shortcut opens its direct URL control.
+   await newButton.click();await page.keyboard.press('Control+k');
+   const urlInput=page.locator('input[role="combobox"][placeholder="Search or type URL"]').first();
+   await urlInput.waitFor({state:'visible',timeout:5000});await urlInput.fill('/contact');await urlInput.press('Enter');
+   assert.ok((await canonical()).includes('href="/contact">New CTA</a>'),await status());
+   await save();const newButtonBody=await canonical();await open('emptyParagraph');
+   assert.equal(await canonical(),newButtonBody);
+   assert.ok((await canvas.locator('[data-type="core/button"]').first().innerText()).includes('New CTA'));
+   check('Native slash Buttons insertion, label plus Ctrl+K direct local route entry, valid one-child wrapper save and exact reload');
+
    assert.deepEqual(errors,[],errors.join('\n'));
    const positiveWarnings=warnings.filter(w=>/validation|invalid block/i.test(w));assert.deepEqual(positiveWarnings,[]);
    assert.deepEqual(external,[]);
