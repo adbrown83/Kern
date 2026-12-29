@@ -202,3 +202,5 @@ body:has(> #kern-app .kern-studio){margin:0;}
 .studio-compact-status[data-state=error] .kern-admin-status>p[role=status]::before{background:var(--kern-ui-warning)}
 
 .studio-readonly-markup{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.8125rem;line-height:1.5;color:var(--kern-ui-ink);max-height:24rem;overflow:auto}
+
+.studio-basket-items{flex-basis:100%;font-size:.875rem}.studio-basket-items summary{cursor:pointer;font-weight:600}.studio-basket-items li{display:grid;gap:.3rem}.studio-basket-items .studio-button{justify-self:start}.studio-table-scroll-hint{font-size:.75rem;color:var(--kern-ui-muted);margin:.5rem .75rem}@media(min-width:769px){.studio-table-scroll-hint{display:none}}

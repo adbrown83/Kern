@@ -4,6 +4,7 @@ import { AdminPage, saveViaLaravel } from './AdminPage';
 import type { PageRecord } from './state.mjs';
 import { FixtureEditor } from './FixtureEditor';
 import {ContentList} from './ContentDirectory';
+import {clearStoredBasket} from './review-basket';
 import {LayoutEditor,LayoutList} from './LayoutStudio';
 import {readSiteTheme,readContentContext,readLayouts,readLayout} from './layouts';
 import {parseDirectoryQuery,validatedReturn} from './directory-query.mjs';
@@ -47,6 +48,7 @@ async function boot() {
   const element = document.getElementById('kern-app');
   if (!element) return;
   const root = createRoot(element);
+  document.addEventListener('submit',event=>{if(event.target instanceof HTMLFormElement&&new URL(event.target.action,location.href).pathname==='/logout')clearStoredBasket();},true);
   const legacyId = element.dataset.pageId;
   const contentId = element.dataset.contentId;
   const layoutKind=element.dataset.layoutKind,layoutId=element.dataset.layoutId;
@@ -112,6 +114,7 @@ async function boot() {
       canPublishLayouts={theme?.capabilities.can_publish_layouts??directory.capabilities.can_publish_layouts} themeVersion={theme?.theme_version}
       onCreated={(record,returnHref)=>window.location.assign(contentHref(record.id,returnHref))}/>);
   }catch{
+    clearStoredBasket();
     // Don't disclose internal details or report an empty directory on a failed API read.
     root.render(<main className="kern-admin-main" id="main-content">
       <p role="alert">The saved content could not be opened. Sign in again or retry.</p>

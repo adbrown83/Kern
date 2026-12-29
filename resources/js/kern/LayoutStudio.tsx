@@ -9,35 +9,47 @@ import type {SiteReceipt,LayoutKind} from './site-publication';
 import type {ContentTypeDescriptor} from './content';
 import {ContentApiError} from './content';
 import './studio.css';
+import {BasketBanner,useReviewBasket,layoutRef,basketKey,resolveBasket} from './review-basket';
 function modeName(kind:LayoutKind){return kind==='template'?'Template':'Shared part';}
 function LayoutVersionPicker({theme,onSelect}:{theme:SiteTheme;onSelect:(value:string)=>void}){
   const versions=theme.available_versions??[];
   if(versions.length<2)return <p className="studio-status-text">Theme version {theme.theme_version}</p>;
   return <label className="studio-filter-group"><span className="studio-field-label">Theme version</span>
-    <select className="studio-select" value={theme.theme_version} onChange={e=>onSelect(e.currentTarget.value)}>
+    <select className="studio-select" aria-label="Theme version" value={theme.theme_version} onChange={e=>onSelect(e.currentTarget.value)}>
       {versions.map(v=><option key={v.version} value={v.version}>{v.version}</option>)}
     </select></label>;
 }
 export function LayoutList({directory,types,latest}:{
   directory:LayoutDirectory;types:ContentTypeDescriptor[];latest:SiteReceipt|null|undefined}){
-  const theme=directory.theme,entries=directory.entries;
+  const theme=directory.theme,entries=directory.entries,basket=useReviewBasket();
+  const [review,setReview]=useState<PublicationReview|null>(null),[checking,setChecking]=useState(false),[reviewError,setReviewError]=useState('');
+  async function reviewBasket(){if(checking||!basket.refs.length)return;setChecking(true);setReviewError('');
+    try{const result=await resolveBasket(basket.refs,latest,theme.theme_version);if(result.unauthorized.length)basket.remove(result.unauthorized);setReview(result.review);}
+    catch{setReviewError('Could not verify the selected exact revisions. Retry before publishing.');}
+    finally{setChecking(false);}
+  }
   return <StudioShell types={types} layoutActive canViewLayouts={theme.capabilities.can_view_layouts}
     topbar={<p className="studio-breadcrumb">Website <span aria-hidden="true">/</span><strong>Layouts</strong></p>}>
     <div className="studio-heading-row"><div><h1>Layouts</h1><p>Developer-defined templates and shared parts. Overrides are saved as drafts, not live changes.</p></div>
       <LayoutVersionPicker theme={theme} onSelect={version=>window.location.assign('/admin/layouts?theme_version='+encodeURIComponent(version))}/></div>
     {theme.available_versions&&theme.available_versions.length>1&&<p className="studio-status-text">Review a specific theme version; selecting a version does not activate it.</p>}
-    {latest?.status==='pending'&&<p className="studio-status-text">A site publication is pending. Check its status from the content directory before making new publication requests.</p>}
+    <BasketBanner basket={basket} shownKeys={entries.map(x=>x.kind+':'+x.id)} disabled={checking}
+      onReview={()=>void reviewBasket()}/>
+    {checking&&<p role="status">Verifying exact selected revisions…</p>}{reviewError&&<p role="alert">{reviewError}</p>}
+    <PublishSelection latest={latest} canPublishContent={theme.capabilities.can_publish_layouts} canPublishLayouts={theme.capabilities.can_publish_layouts}
+      review={review} onCloseReview={()=>setReview(null)} onPublished={()=>{basket.clear();window.location.reload();}} publish={publishSite} reconcile={reconcileSite}/>
     {(['template','part'] as const).map(kind=><section className="studio-layout-directory-group" key={kind} aria-labelledby={'studio-'+kind+'-heading'}>
       <h2 id={'studio-'+kind+'-heading'}>{kind==='template'?'Templates':'Shared parts'}</h2>
       {entries.filter(x=>x.kind===kind).length===0?<p className="studio-empty-state">No compatible {kind==='template'?'templates':'parts'} registered.</p>:<div className="studio-table-frame">
         <div role="region" aria-label={kind==='template'?'Templates':'Shared parts'} className="studio-table-region" tabIndex={0}><table className="studio-table">
-          <thead><tr><th scope="col">Layout</th><th scope="col">Role / scope</th><th scope="col">Status</th><th scope="col">Theme source</th><th scope="col"><span className="kern-sr-only">Action</span></th></tr></thead>
-          <tbody>{entries.filter(x=>x.kind===kind).map(entry=><tr key={entry.id}>
+          <thead><tr><th scope="col"><span className="kern-sr-only">Selection</span></th><th scope="col">Layout</th><th scope="col">Role / scope</th><th scope="col">Status</th><th scope="col">Theme source</th><th scope="col"><span className="kern-sr-only">Action</span></th></tr></thead>
+          <tbody>{entries.filter(x=>x.kind===kind).map(entry=>{const ref=layoutRef(entry),key=entry.kind+':'+entry.id;return <tr key={entry.id} data-selected={basket.has(key)}>
+            <td className="studio-select-col"><label className="studio-checkbox-target"><input type="checkbox" aria-label={'Select '+entry.label+' ('+entry.kind+': '+entry.id+')'} checked={basket.has(key)} disabled={!ref&&!basket.has(key)} onChange={()=>{if(basket.has(key))basket.remove([key]);else if(ref)basket.toggle(ref,entry.label);}}/></label></td>
             <th scope="row"><a className="studio-row-title" href={layoutHref(entry.kind,entry.id,theme.theme_version)}>{entry.label}</a><small className="studio-status-text"> {entry.id}</small></th>
             <td>{entry.kind==='part'?entry.region??'Shared':entry.roles.join(', ')}{entry.compatible_types.length>0&&<small className="studio-status-text studio-block">{entry.compatible_types.join(', ')}</small>}</td>
             <td><Status entry={entry}/>{entry.source_changed&&<small className="studio-warning studio-block">Source changed · review</small>}</td>
             <td>{entry.source.theme_version}</td><td><a className="studio-button studio-secondary" href={layoutHref(entry.kind,entry.id,theme.theme_version)}>{entry.capabilities.can_edit?'Edit layout':'View layout'}</a></td>
-          </tr>)}</tbody>
+          </tr>;})}</tbody>
         </table></div></div>}
     </section>)}
   </StudioShell>;
@@ -56,6 +68,7 @@ export function LayoutEditor({initial,theme,types,latest:initialLatest,FixtureEd
   const [mount,setMount]=useState(0),[ready,setReady]=useState(false),[invalid,setInvalid]=useState(false);
   const [saving,setSaving]=useState(false),[error,setError]=useState(''),[conflict,setConflict]=useState(false);
   const [reviewed,setReviewed]=useState(false),[resetOpen,setResetOpen]=useState(false),[review,setReview]=useState<PublicationReview|null>(null);
+  const basket=useReviewBasket();
   const [latest,setLatest]=useState(initialLatest),[inspector,setInspector]=useState(()=>window.matchMedia('(min-width:769px)').matches);
   const initialBody=useRef(initial.draft?.body??initial.source.body),operation=useRef<AbortController|null>(null),allowUnload=useRef(false);
   const current=entry.draft?.body??entry.source.body,dirty=body!==current;
@@ -63,7 +76,8 @@ export function LayoutEditor({initial,theme,types,latest:initialLatest,FixtureEd
   const editable=entry.capabilities.can_edit&&!!theme.stylesheet;
   const canSave=editable&&ready&&!invalid&&!conflict&&!saving&&(dirty||needsReview&&reviewed)&&(!needsReview||reviewed);
   const canPreview=!!entry.draft&&(!editable||ready)&&!dirty&&!invalid&&!saving&&!needsReview&&!conflict&&!!theme.stylesheet;
-  const canPublish=canPreview&&entry.capabilities.can_publish&&entry.draft?.id!==entry.published_revision_id&&latest!==undefined&&latest?.status!=='pending'&&!!latest?.active_release_id;
+  const canSelect=canPreview&&entry.capabilities.can_publish&&entry.draft?.id!==entry.published_revision_id&&latest!==undefined&&latest?.status!=='pending';
+  const canPublish=canSelect&&!!latest?.active_release_id;
   const onReady=useCallback(()=>setReady(true),[]),onInvalid=useCallback((value:boolean)=>setInvalid(value),[]),onBody=useCallback((value:string)=>setBody(value),[]);
   useEffect(()=>()=>operation.current?.abort(),[]);
   useEffect(()=>{
@@ -122,7 +136,8 @@ export function LayoutEditor({initial,theme,types,latest:initialLatest,FixtureEd
       <div className="studio-editor-actions" aria-label="Editor actions">
         {canPreview&&entry.draft?<a className="studio-button" href={layoutPreviewHref(entry.kind,entry.id,entry.draft.id,theme.theme_version)} target="_blank" rel="noopener noreferrer"><StudioIcon name="external" size={16}/>Preview</a>:<button className="studio-button" disabled>Preview</button>}
         {entry.capabilities.can_edit&&<button className="studio-button" type="button" disabled={!canSave} onClick={()=>void save()}>Save draft</button>}
-        {entry.capabilities.can_publish&&<button className="kern-admin-primary" type="button" disabled={!canPublish} onClick={reviewLayout}>Review changes</button>}
+        {entry.capabilities.can_publish&&<><button className="studio-button" type="button" disabled={!canSelect} onClick={()=>{const ref=layoutRef(entry);if(ref)basket.toggle(ref,entry.label);}}>{basket.has(entry.kind+':'+entry.id)?'Remove from review basket':'Add to review basket'}</button>
+          <button className="kern-admin-primary" type="button" disabled={!canPublish} onClick={reviewLayout}>Review changes</button></>}
       </div></>}>
     <h1 className="kern-sr-only">Edit {entry.label} layout</h1>
     <div className="studio-editor-subbar"><a className="studio-button studio-secondary" href={'/admin/layouts?theme_version='+encodeURIComponent(theme.theme_version)}><StudioIcon name="back"/>Back to layouts</a>

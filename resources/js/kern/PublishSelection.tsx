@@ -93,6 +93,7 @@ export function PublishSelection({latest,canPublishContent,canPublishLayouts=fal
       actions={<><button type="button" className="studio-button" onClick={onCloseReview}>Close review</button>
         <button type="button" className="kern-admin-primary" disabled={blocked||!!review.blockedReason||!review.entries.length} onClick={submit}>Publish {review.entries.length} selected {review.entries.length===1?'change':'changes'}</button></>}>
       <p>Only the saved revisions and removals below are selected. Unselected newer drafts remain private.</p>
+      {review.theme_version&&<p className="studio-status-text">Approved theme version: <strong>{review.theme_version}</strong>. This exact version will be used for the release.</p>}
       <ul className="studio-review-list">{review.entries.map(entry=><li key={entry.key}><strong>{entry.title}</strong>
         <small>{entry.action} · {entry.path}{entry.revisionId?' · revision '+entry.revisionId:''}</small></li>)}</ul>
       {review.layout_selection?.length?<p>Shared layout changes may affect all routes using the selected template or part. Publication rebuilds the coherent site.</p>:null}

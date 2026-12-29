@@ -11,6 +11,8 @@ import type {DirectoryQuery,DirectorySort} from './directory-query.mjs';
 import {publishSite,reconcileSite,readLatestSitePublication,contentPreviewHref} from './site-publication';
 import type {SiteReceipt} from './site-publication';
 import './admin-shell.css';
+import {BasketBanner,useReviewBasket,contentRef,basketKey,resolveBasket,resolveContent} from './review-basket';
+import type {BasketRef} from './review-basket';
 
 export function ContentNav({types,active}:{types:ContentTypeDescriptor[];active:ContentType}){
   return <nav className="kern-content-nav" aria-label="Content types">
@@ -91,7 +93,6 @@ const eligiblePublish=(row:ContentRow)=>row.status==='archived'?!!row.capabiliti
   row.capabilities.can_publish&&row.draft_revision_id!==row.published_revision_id;
 const eligibleArchive=(row:ContentRow)=>row.status!=='archived'&&!!row.capabilities.can_archive&&!['/','/404','/kern-fixture'].includes(row.path);
 const selectable=(row:ContentRow)=>eligibleArchive(row)||eligiblePublish(row);
-const scope=(q:DirectoryQuery)=>[q.type,q.status,q.publication,q.q].join('\0');
 function rememberScroll(q:DirectoryQuery,id?:string){try{sessionStorage.setItem('kern-studio-scroll:'+directoryScopeKey(q),JSON.stringify({y:window.scrollY,id}));}catch{}}
 function restoreScroll(q:DirectoryQuery){try{const key='kern-studio-scroll:'+directoryScopeKey(q),value=sessionStorage.getItem(key);if(value!==null){sessionStorage.removeItem(key);const state=JSON.parse(value);requestAnimationFrame(()=>{const row=typeof state.id==='string'?Array.from(document.querySelectorAll<HTMLElement>('[data-studio-row-id]')).find(el=>el.dataset.studioRowId===state.id):undefined;(row??document.getElementById('main-content'))?.focus({preventScroll:true});window.scrollTo(0,Math.max(0,Number(state.y)||0));});}}catch{}}
 function optionalColumns(descriptor:ContentTypeDescriptor){return (descriptor.columns??[]).filter(c=>c.key.startsWith('fields.'));}
@@ -115,7 +116,7 @@ export function ContentList({directory:initial,initialQuery,create,onCreated,lat
   const [query,setQuery]=useState(initialQuery),[directory,setDirectory]=useState(initial);
   const [latest,setLatest]=useState(latestPublication),[loading,setLoading]=useState(false),[loadError,setLoadError]=useState('');
   const [search,setSearch]=useState(query.q),[notice,setNotice]=useState('');
-  const [selected,setSelected]=useState<Map<string,ContentRow>>(new Map()),[creating,setCreating]=useState(false);
+  const basket=useReviewBasket(),[creating,setCreating]=useState(false),[resolving,setResolving]=useState(false);
   const [review,setReview]=useState<PublicationReview|null>(null),[actionsFor,setActionsFor]=useState<ContentRow|null>(null);
   const [archiveRows,setArchiveRows]=useState<ContentRow[]|null>(null),[archiving,setArchiving]=useState(false);
   const archiveCtrl=useRef<AbortController|null>(null),request=useRef<AbortController|null>(null);
@@ -125,10 +126,9 @@ export function ContentList({directory:initial,initialQuery,create,onCreated,lat
   const descriptor=directory.types.find(t=>t.type===query.type);
   const rows=directory.items;
   const pagination=directory.pagination??{page:query.page,per_page:query.per_page,total:rows.length,last_page:1};
-  const canPublishContent=directory.capabilities.can_publish??(rows.some(r=>r.capabilities.can_publish||r.capabilities.can_publish_archive)||Array.from(selected.values()).some(eligiblePublish));
-  const pageEligible=rows.filter(selectable),allPageSelected=pageEligible.length>0&&pageEligible.every(row=>selected.has(row.id));
-  const somePageSelected=pageEligible.some(row=>selected.has(row.id))&&!allPageSelected;
-  const selectedRows=[...selected.values()],selectedOnPage=rows.filter(x=>selected.has(x.id)).length;
+  const canPublishContent=directory.capabilities.can_publish??(rows.some(r=>r.capabilities.can_publish||r.capabilities.can_publish_archive));
+  const pageEligible=rows.filter(selectable),allPageSelected=pageEligible.length>0&&pageEligible.every(row=>basket.has(row.id));
+  const somePageSelected=pageEligible.some(row=>basket.has(row.id))&&!allPageSelected;
   const shownColumns=[...coreColumns.slice(0,3),...(descriptor?optionalColumns(descriptor).filter(c=>columns.includes(c.key)):[]),coreColumns[3]];
   const href=directoryHref(query);
 
@@ -159,10 +159,6 @@ export function ContentList({directory:initial,initialQuery,create,onCreated,lat
     finally{if(request.current===ctrl){request.current=null;setLoading(false);}}
   }
   async function navigate(next:DirectoryQuery,push=true){
-    const old=queryRef.current;
-    if(scope(old)!==scope(next)){
-      setSelected(previous=>{if(previous.size)setNotice('Selection cleared because the content filters changed.');return new Map();});
-    }
     queryRef.current=next;setQuery(next);setSearch(next.q);
     if(push)window.history.pushState(null,'',directoryHref(next));
     await refresh(next);
@@ -170,28 +166,30 @@ export function ContentList({directory:initial,initialQuery,create,onCreated,lat
   function patch(change:Partial<DirectoryQuery>){
     void navigate({...queryRef.current,...change,page:change.page??1});
   }
-  function toggle(row:ContentRow){
-    if(!selectable(row))return;
-    setSelected(old=>{const next=new Map(old);next.has(row.id)?next.delete(row.id):next.set(row.id,{...row});return next;});
-  }
-  function togglePage(){
-    setSelected(old=>{const next=new Map(old);const remove=pageEligible.every(x=>next.has(x.id));
-      for(const row of pageEligible)if(remove)next.delete(row.id);else next.set(row.id,{...row});return next;});
-  }
+  function toggle(row:ContentRow){if(selectable(row)||basket.has(row.id))basket.toggle(contentRef(row),row.title);}
+  function togglePage(){basket.toggleAll(pageEligible.map(r=>({ref:contentRef(r),label:r.title})));}
   function chooseColumn(key:string){
     if(!descriptor)return;setColumns(old=>{const next=old.includes(key)?old.filter(k=>k!==key):[...old,key];
       try{sessionStorage.setItem('kern-studio-cols:'+descriptor.type,JSON.stringify(next));}catch{}return next;});
   }
-  function openPublish(items:ContentRow[]){
-    if(!items.length)return;
-    setActionsFor(null);
-    const selection=items.filter(x=>x.status!=='archived').map(x=>({id:x.id,revision_id:x.draft_revision_id}));
-    const archive_ids=items.filter(x=>x.status==='archived').map(x=>x.id);
-    const first=latest===null||latest?.active_release_id===null;
-    const blockedReason=items.some(x=>!eligiblePublish(x))?'Selection contains already-live or unauthorized items. Review only unpublished changes or archived live removals.':
-      first&&!(items.some(x=>x.path==='/'&&x.status!=='archived')&&items.some(x=>x.path==='/404'&&x.status!=='archived'))?'The first site release requires the homepage (/) and fallback (/404).':undefined;
-    setReview({selection,archive_ids,theme_version:themeVersion,blockedReason,
-      entries:items.map(x=>({key:x.id,title:x.title,path:x.path,revisionId:x.draft_revision_id,action:x.status==='archived'?'Remove':'Publish'}))});
+  async function openPublish(items:ContentRow[]|null){
+    const refs=items?items.map(contentRef):basket.refs;
+    if(!refs.length||resolving)return;
+    setActionsFor(null);setResolving(true);
+    try{const result=await resolveBasket(refs,latest,themeVersion);
+      if(result.unauthorized.length)basket.remove(result.unauthorized);
+      setReview(result.review);
+    }catch{setNotice('The selected revisions could not be verified. Retry before publishing.');}
+    finally{setResolving(false);}
+  }
+  async function openSelectedArchive(){
+    if(resolving||basket.refs.some(r=>r.kind!=='content'))return;
+    setResolving(true);
+    try{const records=await Promise.all(basket.refs.map(r=>resolveContent(r as Extract<BasketRef,{kind:'content'}>)));
+      if(records.some(r=>!eligibleArchive(r)))throw new Error('One or more selections cannot be archived. Remove protected or unauthorized items.');
+      openArchive(records);
+    }catch(e){setNotice(e instanceof Error?e.message:'The selections could not be verified.');}
+    finally{setResolving(false);}
   }
   function openArchive(items:ContentRow[]){setActionsFor(null);setArchiveRows(items);}
   async function confirmArchive(){
@@ -203,13 +201,13 @@ export function ContentList({directory:initial,initialQuery,create,onCreated,lat
       catch{failed.push(row.title);if(ctrl.signal.aborted)break;}
     }
     if(!ctrl.signal.aborted){
-      setSelected(old=>new Map(Array.from(old).filter(([id])=>!succeeded.includes(id))));
+      basket.remove(succeeded);
       setArchiveRows(null);setNotice(succeeded.length+' archived. '+(failed.length?'Could not confirm '+failed.join(', ')+'. Review the refreshed list.':'Live entries remain live until an explicit publication removes them.'));
       void refresh(queryRef.current);
     }
     archiveCtrl.current=null;setArchiving(false);
   }
-  async function published(){setSelected(new Map());setNotice('Published the explicitly reviewed changes. Selection cleared.');await refresh(queryRef.current);}
+  async function published(){basket.clear();setNotice('Published the explicitly reviewed changes. Selection cleared.');await refresh(queryRef.current);}
   if(!descriptor)return <div role="alert">This content type is unavailable. <a href="/admin">Return to content</a>.</div>;
   return <StudioShell types={directory.types} active={query.type} canViewLayouts={canViewLayouts} onTypeChange={type=>void navigate({...queryRef.current,type,status:'active',publication:'',q:'',page:1})}
     topbar={<p className="studio-breadcrumb"><span>Content</span><span aria-hidden="true">/</span><strong>{labelFor[query.type].many}</strong></p>}>
@@ -222,19 +220,17 @@ export function ContentList({directory:initial,initialQuery,create,onCreated,lat
         <div className="studio-search-group"><label className="studio-field-label" htmlFor="studio-search">Search content</label>
           <div className="studio-search-input-wrap"><StudioIcon name="search"/><input className="studio-input" id="studio-search" type="search" value={search} maxLength={120}
             placeholder="Search title or path" onChange={e=>setSearch(e.currentTarget.value)}/><button className="studio-button" type="submit">Search</button></div></div>
-        <label className="studio-filter-group"><span className="studio-field-label">Lifecycle</span><select className="studio-select" value={query.status} onChange={e=>patch({status:e.currentTarget.value as DirectoryQuery['status']})}><option value="active">Active</option><option value="archived">Archived</option></select></label>
-        <label className="studio-filter-group"><span className="studio-field-label">Publication</span><select className="studio-select" value={query.publication} onChange={e=>patch({publication:e.currentTarget.value as DirectoryQuery['publication']})}><option value="">All states</option><option value="draft">Draft only</option><option value="live">Live and in sync</option><option value="changed">Unpublished changes</option></select></label>
+        <label className="studio-filter-group"><span className="studio-field-label">Lifecycle</span><select className="studio-select" aria-label="Lifecycle" value={query.status} onChange={e=>patch({status:e.currentTarget.value as DirectoryQuery['status']})}><option value="active">Active</option><option value="archived">Archived</option></select></label>
+        <label className="studio-filter-group"><span className="studio-field-label">Publication</span><select className="studio-select" aria-label="Publication" value={query.publication} onChange={e=>patch({publication:e.currentTarget.value as DirectoryQuery['publication']})}><option value="">All states</option><option value="draft">Draft only</option><option value="live">Live and in sync</option><option value="changed">Unpublished changes</option></select></label>
         <button type="button" className="studio-button studio-secondary" disabled={!query.q&&!query.publication&&query.status==='active'} onClick={()=>patch({q:'',publication:'',status:'active'})}>Clear filters</button>
         {optionalColumns(descriptor).length>0&&<details className="studio-columns" open={columnsOpen} onToggle={e=>setColumnsOpen(e.currentTarget.open)}><summary className="studio-button">Columns <StudioIcon name="chevron" size={14}/></summary>
           <div className="studio-columns-panel">{optionalColumns(descriptor).map(col=><label key={col.key}><input type="checkbox" checked={columns.includes(col.key)} onChange={()=>chooseColumn(col.key)}/>{col.label}</label>)}</div></details>}
       </form>
     </div>
     {notice&&<p role="status" className="studio-status-text">{notice}</p>}
-    {selectedRows.length>0&&<div className="studio-selection-banner"><p role="status">{selectedRows.length} selected{selectedRows.length!==selectedOnPage?' · '+(selectedRows.length-selectedOnPage)+' off this page':''}</p>
-      <button className="studio-button" type="button" disabled={selectedRows.some(x=>!eligiblePublish(x))||loading||!!loadError} onClick={()=>openPublish(selectedRows)}>Review selected changes</button>
-      <button className="studio-button" type="button" disabled={selectedRows.some(x=>!eligibleArchive(x))||loading||!!loadError} onClick={()=>openArchive(selectedRows)}>Archive selected…</button>
-      <button className="studio-button studio-secondary" type="button" onClick={()=>{setSelected(new Map());setNotice('Selection cleared.');}}>Clear selection</button>
-    </div>}
+    <BasketBanner basket={basket} shownKeys={rows.map(x=>x.id)} disabled={loading||!!loadError||resolving}
+      onReview={()=>void openPublish(null)} onArchive={()=>void openSelectedArchive()}/>
+    {resolving&&<p role="status" className="studio-status-text">Verifying exact selected revisions…</p>}
     <PublishSelection latest={latest} canPublishContent={canPublishContent} canPublishLayouts={canPublishLayouts}
       review={review} onCloseReview={()=>setReview(null)} onPublished={()=>void published()} publish={publishSite} reconcile={reconcileSite}/>
     {loading?<div className="studio-loading" role="status" aria-live="polite">Loading {labelFor[query.type].many.toLowerCase()}…<div aria-hidden="true" className="studio-skeleton"/><div aria-hidden="true" className="studio-skeleton"/><div aria-hidden="true" className="studio-skeleton"/></div>:
@@ -242,14 +238,15 @@ export function ContentList({directory:initial,initialQuery,create,onCreated,lat
       rows.length===0?<section className="studio-empty-state"><h2>{query.q||query.publication?'No matching records':'No '+labelFor[query.type].many.toLowerCase()+' yet'}</h2><p>{query.q||query.publication?'Try a different search or clear filters.':query.status==='archived'?'Archived items will appear here.':directory.capabilities.can_create?'Create a draft to start adding content.':'You do not have access to create new content.'}</p>
         {query.q||query.publication?<button type="button" className="studio-button" onClick={()=>patch({q:'',publication:''})}>Clear filters</button>:null}</section>:
       <div className="studio-table-frame">
-        <div className="studio-table-region" role="region" aria-label={labelFor[query.type].many+' list'} tabIndex={0}>
+        <p id="studio-table-scroll-hint" className="studio-table-scroll-hint">Scroll horizontally for publication state, modified date and row actions.</p>
+        <div className="studio-table-region" role="region" aria-label={labelFor[query.type].many+' list'} aria-describedby="studio-table-scroll-hint" tabIndex={0}>
           <table className="studio-table"><thead><tr>
             <th className="studio-select-col" scope="col"><label className="studio-checkbox-target"><input ref={headerCheckbox} type="checkbox" aria-label="Select all items on this page" checked={allPageSelected} disabled={!pageEligible.length} onChange={togglePage}/></label></th>
             {shownColumns.map(col=><th key={col.key} scope="col" aria-sort={query.sort===col.key?(query.direction==='asc'?'ascending':'descending'):undefined}>
               {col.sortable?<button className="studio-sort-button" type="button" aria-label={'Sort by '+col.label} onClick={()=>patch({sort:col.key as DirectorySort,direction:query.sort===col.key&&query.direction==='asc'?'desc':'asc'})}>{col.label}{query.sort===col.key&&<span aria-hidden="true">{query.direction==='asc'?'↑':'↓'}</span>}</button>:col.label}
             </th>)}<th scope="col"><span className="kern-sr-only">Row actions</span></th>
-          </tr></thead><tbody>{rows.map(row=><tr key={row.id} data-selected={selected.has(row.id)}>
-            <td className="studio-select-col"><label className="studio-checkbox-target"><input type="checkbox" checked={selected.has(row.id)} disabled={!selectable(row)} aria-label={'Select '+row.title+' ('+row.path+')'} onChange={()=>toggle(row)}/></label></td>
+          </tr></thead><tbody>{rows.map(row=><tr key={row.id} data-selected={basket.has(row.id)}>
+            <td className="studio-select-col"><label className="studio-checkbox-target"><input type="checkbox" checked={basket.has(row.id)} disabled={!selectable(row)&&!basket.has(row.id)} aria-label={'Select '+row.title+' ('+row.path+')'} onChange={()=>toggle(row)}/></label></td>
             {shownColumns.map(col=>col.key==='title'?<th scope="row" key={col.key}><a className="studio-row-title" href={contentHref(row.id,href)} data-studio-row-id={row.id} onClick={()=>rememberScroll(query,row.id)}>{row.title}</a></th>:
               col.key==='path'?<td className="studio-path" key={col.key}>{row.path}</td>:
               col.key==='status'?<td key={col.key}><StatusCell row={row}/></td>:
