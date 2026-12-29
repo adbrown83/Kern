@@ -40,7 +40,10 @@ def check_public(raw,asset,expected):
         h.check('public exact caption text or no caption',row['caption']==e['caption'])
         for key,val in e['style'].items():h.check('public finite recomposed style '+key,style(row).get(key)==val)
         h.check('public style cannot introduce unspecified authored properties',set(style(row))==set(e['style']))
-        h.check('public intrinsic dimensions and selected responsive bytes',row['img'].get('width')==str(asset['width']) and row['img'].get('height')==str(asset['height']) and all(r['path'] in row['img'].get('srcset','') for r in asset['renditions']))
+        expected_srcset=', '.join(r['path']+' '+str(r['width'])+'w' for r in asset['renditions'])+', '+asset['src']+' '+str(asset['width'])+'w'
+        width=e['style'].get('width','auto')
+        hint=min(1280,int(width[:-2])) if width.endswith('px') else 1280
+        h.check('public intrinsic dimensions and exact selected responsive bytes/width hint',row['img'].get('width')==str(asset['width']) and row['img'].get('height')==str(asset['height']) and row['img'].get('srcset')==expected_srcset and row['img'].get('sizes')==f'(max-width: {hint}px) 100vw, {hint}px')
 
 def main():
     assert os.getenv('GUARD_DISPOSABLE')=='1' and os.getenv('DB_DATABASE')=='kern_test'
@@ -57,6 +60,14 @@ def main():
     fallback=m.page(editor,'Guard fallback','/404',g.paragraph('Guard not found'))
     draft_only=m.page(editor,'Guard unpublished image','/guard-private-image',m.image(private,'Guard private'))
     prior=m.publish(publisher,[home,fallback],version='0.1.0');before=m.snapshot(visitor)
+    # Independently verify every approved stock serializer fixture is
+    # accepted exactly, including dormant focal and automatic resize reset.
+    positives={}
+    for name in ['caption','width','height','custom','cropWide','cropContain','square','widthCrop','dimAuto','reset','focalOnly','dec','bothAuto']:
+        actual=fixture(name,a)
+        d=m.page(editor,'Guard native fixture '+name,'/guard-fixture-'+name.lower(),actual)
+        h.check('exact stock native control fixture persisted '+name,d['draft']['body']==actual and d['published_revision_id'] is None)
+        positives[name]=d
     first=fixture('widthCrop',a,'Guard contextual alt with controls')
     second=fixture('dec',a)
     body=first+'\n\n'+second
@@ -68,6 +79,7 @@ def main():
        'excess pixel width':first.replace('320px','4097px'),
        'negative pixel width':first.replace('320px','-1px'),
        'unsupported fit':first.replace('"cover"','"fill"').replace('object-fit:cover','object-fit:fill'),
+       'focal false type':first.replace('0.335','true').replace('34% 67%','100% 67%'),
        'focal x outside range':first.replace('0.335','1.25').replace('34% 67%','125% 67%'),
        'focal mismatched serialized style':first.replace('34% 67%','35% 66%'),
        'authored style injection':first.replace('width:320px','background-image:url(https://guard-external.invalid/x);width:320px'),
@@ -75,8 +87,11 @@ def main():
        'img event attribute':first.replace('<img src=','<img onload="alert(1)" src='),
        'unexpected authored srcset':first.replace('<img src=','<img srcset="https://guard-external.invalid/x 1x" src='),
        'unsafe caption markup':first.replace('<strong>kernel</strong>','<script>alert(1)</script>'),
+       'oversize caption':first.replace('A <strong>kernel</strong>.','X'*2001),
+       'blank caption':first.replace('A <strong>kernel</strong>.',' '),
        'unsafe caption link':first.replace('<strong>kernel</strong>','<a href="javascript:alert(1)">kernel</a>'),
        'decorative caption':fixture('captionDec',a),
+       'focal unknown key':first.replace('"y":0.665','"y":0.665,"other":0'),
        'cross-asset primary path':first.replace(a['src'],private['src']),
        'mismatched figure resize marker':first.replace(' is-resized',''),
        'unknown style attr':first.replace('"sizeSlug":"full"','"sizeSlug":"full","style":{"color":{"text":"red"}}'),
@@ -102,8 +117,7 @@ def main():
     # A valid local button to a nonexistent target exercises failed static
     # candidate after controls render. Old active release must survive.
     broken='<!-- wp:buttons -->\n<div class="wp-block-buttons"><!-- wp:button -->\n<div class="wp-block-button"><a class="wp-block-button__link wp-element-button" href="/guard-nonexistent">Guard unreachable</a></div>\n<!-- /wp:button --></div>\n<!-- /wp:buttons -->'
-    # Exact button fixture is already proven by the existing theme gate;
-    # only run when its actual valid canonical source is accepted.
+    # Existing actual theme guard uses the same finite local button grammar.
     failed_draft=h.result_json(g.revise(editor,revised,body=body+'\n\n'+broken),201,'valid draft with unresolved local destination')
     r=publisher.post(P,g.publication([failed_draft]));h.status(r,(422,200),'failed release returned durable receipt')
     import json
@@ -113,6 +127,7 @@ def main():
         if rolled['status']!='pending':break
         time.sleep(.2);rolled=h.result_json(publisher.request(P+'/'+rolled['request_id']),200,'rollback status')
     h.check('rollback exactly restores pre-control selected public HTML/assets and leaves newer draft',rolled['status']=='published' and g.hashes(m.snapshot(visitor))==g.hashes(before) and h.read(editor,home['id'])['draft']['id']==failed_draft['draft']['id'])
+    for name,d in positives.items():h.status(visitor.request(d['path'],html=True),404,'unselected stock control fixture remains private '+name)
     h.check('unselected private draft survives',h.read(editor,draft_only['id'])['draft']['id']==draft_only['draft']['id'])
     print(f'GUARD SECOND IMAGE HTTP SUMMARY {h.PASS} passed; zero raised failures. Actual native browser and outage separately.')
 if __name__=='__main__':
