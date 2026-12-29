@@ -3,7 +3,7 @@
 export type MediaMime='image/png'|'image/jpeg'|'image/webp';
 export type MediaRendition={path:string;width:number;height:number;mime:MediaMime;sha256:string};
 export type MediaItem={id:number;title:string;default_alt:string;mime:MediaMime;width:number;height:number;src:string;
-  original_sha256?:string;renditions:MediaRendition[];retired:boolean;created_at:string};
+  original_sha256:string;renditions:MediaRendition[];retired:boolean;created_at:string};
 export type MediaCapabilities={can_upload:boolean;can_retire:boolean};
 export type MediaStatus='active'|'retired'|'all';
 export type MediaQuery={q:string;status:MediaStatus;page:number;per_page:number};
@@ -33,7 +33,7 @@ export function isMediaItem(value:unknown):value is MediaItem{
     !Array.isArray(value.renditions)||value.renditions.length>3)return false;
   const primary=mediaPath(value.src);
   if(!primary||primary.original!==primary.rendition||primary.extension!==mimeExt[value.mime]||
-    (value.original_sha256!==undefined&&value.original_sha256!==primary.original))return false;
+    value.original_sha256!==primary.original)return false;
   // The primary is represented by item.src/dimensions, not repeated among
   // companions. Match the renderer's exact ordered widths and bounded ratio.
   const widths=[320,768,1280].filter(w=>w<Number(value.width));

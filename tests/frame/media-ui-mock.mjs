@@ -21,13 +21,18 @@ const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 // Test-only tiny deterministic PNG bytes; no files/binaries in source.
 function crc32(bytes){let crc=0xffffffff;for(const b of bytes){crc^=b;for(let i=0;i<8;i++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}return (crc^0xffffffff)>>>0;}
 function chunk(type,data){const name=Buffer.from(type),length=Buffer.alloc(4),checksum=Buffer.alloc(4);length.writeUInt32BE(data.length);checksum.writeUInt32BE(crc32(Buffer.concat([name,data])));return Buffer.concat([length,name,data,checksum]);}
-function png(seed){const w=32,h=24,head=Buffer.alloc(13);head.writeUInt32BE(w);head.writeUInt32BE(h,4);head[8]=8;head[9]=2;const rows=Buffer.alloc((w*3+1)*h);for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=y*(w*3+1)+1+x*3;rows[i]=(seed*29+x*3)%256;rows[i+1]=(seed*71+y*5)%256;rows[i+2]=(seed*13+x+y)%256;}return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',head),chunk('IDAT',deflateSync(rows)),chunk('IEND',Buffer.alloc(0))]);}
+function png(seed,w=32,h=24){const head=Buffer.alloc(13);head.writeUInt32BE(w);head.writeUInt32BE(h,4);head[8]=8;head[9]=2;const rows=Buffer.alloc((w*3+1)*h);for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=y*(w*3+1)+1+x*3;rows[i]=(seed*29+x*3)%256;rows[i+1]=(seed*71+y*5)%256;rows[i+2]=(seed*13+x+y)%256;}return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',head),chunk('IDAT',deflateSync(rows)),chunk('IEND',Buffer.alloc(0))]);}
 const types=[{type:'page',label:'Page',plural_label:'Pages',path_prefix:'/',active:true,schema_version:1,fields:[]},{type:'article',label:'Article',plural_label:'Articles',path_prefix:'/news',active:true,schema_version:1,fields:[]}];
-const records=new Map(),blobs=new Map();let nextId=1,publisher=true,corruptNext=false,ambiguousNext=false;
+const records=new Map(),blobs=new Map();let nextId=1,publisher=true,corruptNext=false,companionFault=null,ambiguousNext=false;
 function make(title,alt,bytes){const id=nextId++,digest=sha(bytes),src='/media/'+digest+'/'+digest+'.png';
-  const item={id,title,default_alt:alt,mime:'image/png',width:32,height:24,src,original_sha256:digest,renditions:[{path:src,width:32,height:24,mime:'image/png',sha256:digest}],retired:false,created_at:'2026-12-29T10:00:00Z'};
+  const width=bytes.readUInt32BE(16),height=bytes.readUInt32BE(20);
+  const renditions=[320,768,1280].filter(w=>w<width).map(w=>{
+    const h=Math.max(1,Math.round(height*w/width)),companion=png(Number.parseInt(digest.slice(0,2),16),w,h),hash=sha(companion),path='/media/'+digest+'/'+hash+'.png';
+    blobs.set(path,companion);return {path,width:w,height:h,mime:'image/png',sha256:hash};
+  });
+  const item={id,title,default_alt:alt,mime:'image/png',width,height,src,original_sha256:digest,renditions,retired:false,created_at:'2026-12-29T10:00:00Z'};
   records.set(id,item);blobs.set(src,bytes);return item;}
-for(let n=1;n<=125;n++)make('Image '+String(n).padStart(3,'0'),'Default alt '+n,png(n));
+for(let n=1;n<=125;n++)make('Image '+String(n).padStart(3,'0'),'Default alt '+n,n===125?png(n,1600,900):png(n));
 const caps=()=>({can_upload:true,can_retire:publisher});
 const json=(res,status,value)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(value));};
 const html=(res,status,body)=>{res.writeHead(status,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});res.end(body);};
@@ -44,6 +49,11 @@ const server=createServer(async(req,res)=>{
       const per_page=Number(url.searchParams.get('per_page')??25),last_page=Math.max(1,Math.ceil(visible.length/per_page)),page=Math.min(last_page,Number(url.searchParams.get('page')??1));
       const items=visible.slice((page-1)*per_page,page*per_page);
       if(corruptNext&&items.length){corruptNext=false;items[0]={...items[0],src:'https://invalid.example/image.png'};}
+      if(companionFault&&items.length){
+        const first=items[0];const renditions=companionFault==='primary'?[{path:first.src,width:first.width,height:first.height,mime:first.mime,sha256:first.original_sha256}]:
+          companionFault==='missing'?first.renditions.slice(1):companionFault==='ratio'?first.renditions.map((r,i)=>i===0?{...r,height:r.height+10}:r):[...first.renditions].reverse();
+        items[0]=companionFault==='missing-original'?Object.fromEntries(Object.entries(first).filter(([key])=>key!=='original_sha256')):{...first,renditions};companionFault=null;
+      }
       return json(res,200,{items,pagination:{page,per_page,total:visible.length,last_page},capabilities:caps()});
     }
     if(url.pathname==='/api/v1/media'&&req.method==='POST'){
@@ -89,11 +99,23 @@ try{
   await page.keyboard.press('Enter');assert.equal(await page.evaluate(()=>document.activeElement?.id),'main-content');
   assert(await page.evaluate(()=>document.querySelector('main h1').getBoundingClientRect().top>=document.querySelector('.studio-topbar').getBoundingClientRect().bottom-1),'Skip target heading must not be obscured by sticky chrome');
   await shot('media-grid-desktop');
+  await page.getByRole('button',{name:'View Image 125',exact:true}).click();
+  await page.getByRole('complementary',{name:'Image details'}).getByText('320 px, 768 px, 1280 px, 1600 px (original)',{exact:true}).waitFor();
+  await page.getByLabel('Search media',{exact:true}).fill('Image 125');
+  await page.getByRole('button',{name:'Search',exact:true}).click();await page.getByRole('button',{name:'View Image 125',exact:true}).waitFor();
+  for(const fault of ['missing','ratio','order','missing-original']){
+    companionFault=fault;await page.getByRole('button',{name:'Search',exact:true}).click();await page.getByRole('heading',{name:'Media unavailable'}).waitFor();
+    await page.getByRole('button',{name:'Retry',exact:true}).click();await page.getByRole('button',{name:'View Image 125',exact:true}).waitFor();
+  }
+  await page.getByLabel('Search media',{exact:true}).fill('');await page.getByRole('button',{name:'Search',exact:true}).click();await page.getByText('Showing 1–25 of 125 · Newest first',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Next',exact:true}).click();await page.getByText('Showing 26–50 of 125 · Newest first',{exact:true}).waitFor();
   await page.getByRole('button',{name:'List',exact:true}).click();await page.getByRole('table').waitFor();
   await page.getByLabel('Search media',{exact:true}).fill('Image 001');await page.getByRole('button',{name:'Search',exact:true}).click();
   await page.getByRole('button',{name:'View Image 001',exact:true}).click();
   await page.getByRole('complementary',{name:'Image details'}).getByText('Default alt 1',{exact:true}).waitFor();
+  await page.getByRole('complementary',{name:'Image details'}).getByText('32 px (original)',{exact:true}).waitFor();
+  companionFault='primary';await page.getByRole('button',{name:'Search',exact:true}).click();await page.getByRole('heading',{name:'Media unavailable'}).waitFor();
+  await page.getByRole('button',{name:'Retry',exact:true}).click();await page.getByRole('button',{name:'View Image 001',exact:true}).waitFor();
   await page.getByRole('button',{name:'Grid',exact:true}).click();assert.equal(await page.getByRole('button',{name:'View Image 001',exact:true}).getAttribute('aria-pressed'),'true');
   // Corrupt nonlocal path never reaches an image element.
   corruptNext=true;await page.getByRole('button',{name:'Search',exact:true}).click();await page.getByRole('heading',{name:'Media unavailable'}).waitFor();
@@ -139,5 +161,5 @@ try{
   const frame=page.frameLocator('iframe[title="Synthetic editor focus host"]');await frame.getByRole('button',{name:'Choose from canvas',exact:true}).click();await dialog.waitFor();await page.keyboard.press('Escape');
   await page.waitForFunction(()=>document.activeElement?.tagName==='IFRAME'&&document.activeElement.contentDocument?.activeElement?.id==='trigger');
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
-  console.log('PASS media synthetic browser: 125-record paging/search/grid/list, actual multipart XHR success/reject/dedup/uncertain refresh, retirement & role, strict path rejection, active-only picker with retired race refusal, exact selection + parent/iframe focus restoration, 390px reflow and details focus/return. Native Gutenberg integration and real media storage/renderer remain independent gate.');
+  console.log('PASS media synthetic browser: 125-record paging/search/grid/list, actual multipart XHR success/reject/dedup/uncertain refresh, retirement & role, strict path and exact original/companion DTO rejection, primary-only small image, active-only picker with retired race refusal, exact selection + parent/iframe focus restoration, 390px reflow and details focus/return. Native Gutenberg integration and real media storage/renderer remain independent gate.');
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}
