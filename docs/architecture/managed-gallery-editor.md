@@ -52,3 +52,15 @@ generated from actual Chromium pinned Gutenberg, not handwritten HTML.
 Standalone real native insertion, duplicate/move and repeated-asset
 append have been exercised; full reproducible UI and independent
 actual integrated/public responsive fidelity tests are separate gates.
+
+Native Image dimensions in a flex Gallery intentionally offer only the
+aspect-ratio tool; stock selecting a ratio fixes Cover and does not
+offer the usual standalone Image fit radio. A small contextual official
+Gutenberg RadioControl for managed Gallery children with a selected
+finite aspect now exposes Cover/Contain, writing only that child's
+native scale attribute. Standalone Image has no duplicated control;
+Gallery cell widths remain the columns layout's responsibility and
+safe existing child dimensions are retained rather than rewritten.
+Actual 7-group native browser acceptance confirms selecting Contain
+changes the exact selected child's save bytes and computed object-fit,
+Cover restores, and other same-asset occurrences stay byte-identical.

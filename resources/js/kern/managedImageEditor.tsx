@@ -4,7 +4,7 @@ import apiFetch from '@wordpress/api-fetch';
 import {store as coreStore} from '@wordpress/core-data';
 import {dispatch,useSelect,useDispatch} from '@wordpress/data';
 import {createBlock,parse,serialize} from '@wordpress/blocks';
-import {RangeControl,ToggleControl} from '@wordpress/components';
+import {RadioControl,RangeControl,ToggleControl} from '@wordpress/components';
 import {InspectorControls,store as blockEditorStore} from '@wordpress/block-editor';
 import {MediaPickerDialog,captureMediaFocus} from './MediaLibrary';
 import {readMediaItem,uploadMedia,suggestMediaTitle,MediaApiError,type MediaItem} from './media';
@@ -219,15 +219,22 @@ export function ManagedImageContentControls(){
   const {enabled}=useContext(ManagedMediaContext);
   const selected=useSelect(select=>{
     const store=select(blockEditorStore),id=store.getSelectedBlockClientId();
-    return !!id&&store.getBlockName(id)==='core/image'?{attrs:store.getBlockAttributes(id),galleryChild:store.getBlockName(store.getBlockRootClientId(id)??'')==='core/gallery'}:null;
+    return !!id&&store.getBlockName(id)==='core/image'?{id,attrs:store.getBlockAttributes(id),galleryChild:store.getBlockName(store.getBlockRootClientId(id)??'')==='core/gallery'}:null;
   },[]);
+  const {updateBlockAttributes}=useDispatch(blockEditorStore);
   if(!enabled||!selected?.attrs)return null;
   const presentation=isManagedImagePath(selected.attrs.url);
+  const childFit=selected.galleryChild&&presentation&&typeof selected.attrs.aspectRatio==='string'&&selected.attrs.aspectRatio!=='auto'&&
+    (selected.attrs.scale==='cover'||selected.attrs.scale==='contain');
   return <section id="kern-image-settings" tabIndex={-1} className={"kern-native-image-content-controls"+(presentation?' has-managed-presentation':'')+(selected.galleryChild?' is-gallery-child':'')} aria-label="Image content settings">
     <style>{`body:has(.kern-native-image-content-controls) [aria-label="Align block"],body:has(.kern-native-image-content-controls) [aria-label="Link"],body:has(.kern-native-image-content-controls:not(.has-managed-presentation)) [aria-label="Add caption"],body:has(.kern-native-image-content-controls:not(.has-managed-presentation)) [aria-label="Remove caption"],.kern-native-image-content-controls.is-gallery-child .components-tools-panel-item:has(button[aria-label="Fit"]){display:none!important}`}</style>
     <p>Image settings · describe this specific use or explicitly mark it decorative.</p>
     <InspectorControls.Slot group="content"/>
-    {presentation&&<><p>Presentation · crop is a per-use fit, not a change to the original image. Use pixel width and height or a preset aspect ratio. Focal point applies to this image only.</p><InspectorControls.Slot group="dimensions" label="Image presentation"/></>}
+    {presentation&&<><p>Presentation · crop is a per-use fit, not a change to the original image. Use pixel width and height or a preset aspect ratio. Focal point applies to this image only.</p><InspectorControls.Slot group="dimensions" label="Image presentation"/>
+      {childFit&&<RadioControl label="Image fit" selected={selected.attrs.scale as string}
+        options={[{label:'Cover',value:'cover'},{label:'Contain',value:'contain'}]}
+        onChange={value=>{if(value==='cover'||value==='contain')updateBlockAttributes(selected.id,{scale:value});}}/>}
+      </>}
   </section>;
 }
 
