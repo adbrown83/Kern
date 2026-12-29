@@ -578,7 +578,7 @@ final class BlockRenderer
     {
         $style=[];$widthPx=null;
         if (array_key_exists('aspectRatio',$attrs)) {
-            if (!in_array($attrs['aspectRatio'],['auto','1','1/1','4/3','3/2','16/9','2/3','3/4','9/16'],true)) $this->invalid('invalid_attributes','Only approved native aspect presets are supported.');
+            if (!in_array($attrs['aspectRatio'],['auto','1','4/3','3/2','16/9','2/3','3/4','9/16'],true)) $this->invalid('invalid_attributes','Only approved native aspect presets are supported.');
             $style[]='aspect-ratio:'.$attrs['aspectRatio'];
         }
         if (array_key_exists('scale',$attrs)) {

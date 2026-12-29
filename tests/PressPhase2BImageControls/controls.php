@@ -49,6 +49,7 @@ foreach($expected as $name=>$style){
 reject(fn()=>$r->render(readFixture($fixtures,'captionDec'),$smallMap),'native malformed decorative caption is denied');
 $crop=readFixture($fixtures,'cropWide');$w=readFixture($fixtures,'width');$cap=readFixture($fixtures,'caption');$focalOnly=readFixture($fixtures,'focalOnly');
 $malformed=[
+ 'non-native square alias'=>str_replace(['"aspectRatio":"1"','aspect-ratio:1;'],['"aspectRatio":"1/1"','aspect-ratio:1/1;'],readFixture($fixtures,'square')),
  'unknown aspect ratio'=>str_replace(['"16/9"','aspect-ratio:16/9'],['"123/456"','aspect-ratio:123/456'],$crop),
  'wrong object-fit enum'=>str_replace(['"cover"','object-fit:cover'],['"fill"','object-fit:fill'],$crop),
  'negative focal'=>str_replace(['"x":0.25','object-position:25% 75%'],['"x":-0.25','object-position:-25% 75%'],$crop),
