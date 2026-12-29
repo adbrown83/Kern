@@ -9,7 +9,7 @@ import {InspectorControls,store as blockEditorStore} from '@wordpress/block-edit
 import {MediaPickerDialog,captureMediaFocus} from './MediaLibrary';
 import {readMediaItem,uploadMedia,suggestMediaTitle,MediaApiError,type MediaItem} from './media';
 import {validGalleryAttributes,MAX_GALLERY_IMAGES,MAX_GALLERY_COLUMNS} from './galleryContract';
-import {allowedImageURL,imageAttributeKeys,validImageAlt,isManagedImagePath,validImageCaption,validImagePresentation,imagePresentationKeys} from './imageContract';
+import {allowedImageURL,imageAttributeKeys,validImageAlt,missingManagedImageAlt,isManagedImagePath,validImageCaption,validImagePresentation,imagePresentationKeys} from './imageContract';
 
 export const ManagedMediaContext=createContext<{enabled:boolean;notice:(message:string)=>void}>({enabled:false,notice:()=>{}});
 type MediaSelection={id:number;url:string;alt:string;title:string;width:number;height:number;mime:string;type:'image';sizes:{full:{url:string;width:number;height:number}}};
@@ -229,6 +229,7 @@ export function ManagedImageContentControls(){
   return <section id="kern-image-settings" tabIndex={-1} className={"kern-native-image-content-controls"+(presentation?' has-managed-presentation':'')+(selected.galleryChild?' is-gallery-child':'')} aria-label="Image content settings">
     <style>{`body:has(.kern-native-image-content-controls) [aria-label="Align block"],body:has(.kern-native-image-content-controls) [aria-label="Link"],body:has(.kern-native-image-content-controls:not(.has-managed-presentation)) [aria-label="Add caption"],body:has(.kern-native-image-content-controls:not(.has-managed-presentation)) [aria-label="Remove caption"],.kern-native-image-content-controls.is-gallery-child .components-tools-panel-item:has(button[aria-label="Fit"]){display:none!important}`}</style>
     <p>Image settings · describe this specific use or explicitly mark it decorative.</p>
+    {missingManagedImageAlt(selected.attrs)&&<p className="kern-image-alt-warning" role="status">Accessibility warning: this image has no alternative text and is not marked decorative. You can save and publish it, but adding a description helps people using screen readers.</p>}
     <InspectorControls.Slot group="content"/>
     {presentation&&<><p>{selected.galleryChild?'Presentation · choose a preset aspect ratio and image fit; gallery columns determine width. Focal point applies only to this image.':'Presentation · crop is a per-use fit, not a change to the original image. Use pixel width and height or a preset aspect ratio. Focal point applies to this image only.'}</p><InspectorControls.Slot group="dimensions" label="Image presentation"/>
       {childFit&&<RadioControl label="Image fit" selected={selected.attrs.scale as string}

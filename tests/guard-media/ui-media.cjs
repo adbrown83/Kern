@@ -102,8 +102,13 @@ const para=s=>'<!-- wp:paragraph -->\n<p>'+s+'</p>\n<!-- /wp:paragraph -->';
     for(let i=0;i<50;i++){selected=await block.evaluate(el=>el.classList.contains('is-selected')||el.getAttribute('aria-selected')==='true');if(selected)break;await p.waitForTimeout(100);}
     assert(selected,'actual intended native block selected');
  }
+ async function showBlockSettings(p){
+    const toggle=p.getByRole('button',{name:'Inspector',exact:true});if(await toggle.getAttribute('aria-expanded')!=='true'){await toggle.focus();await toggle.press('Enter');}
+    const tab=p.getByRole('tab',{name:'Block',exact:true});await tab.waitFor();if(await tab.getAttribute('aria-selected')!=='true'){await tab.focus();await tab.press('Enter');}
+    await p.getByRole('region',{name:'Image content settings'}).waitFor();
+ }
  async function controls(p,block,alt,decorative){
-    await selectNativeImage(p,block);
+    await selectNativeImage(p,block);await showBlockSettings(p);
     const altField=p.getByLabel(/Alternative text|Image alt text/i).first();const decorativeField=p.getByLabel(/Mark as decorative|Decorative image/i).first();
     if(decorative){await decorativeField.waitFor({timeout:10000});await decorativeField.check();}
     else{await altField.waitFor({timeout:10000});await altField.fill(alt);}
@@ -118,7 +123,7 @@ const para=s=>'<!-- wp:paragraph -->\n<p>'+s+'</p>\n<!-- /wp:paragraph -->';
     const data=await detail(s,id),sent=r.request().postDataJSON();
     ck('actual native Image exact persisted immutable canonical bytes, not implicit publish',data.draft.id!==before.draft.id&&data.draft.body===sent.body&&data.draft.body.includes(asset.src)&&data.draft.body.includes('"id":'+asset.id)&&data.draft.body.includes(decorative?'isDecorative":true':'alt="'+alt+'"')&&data.published_revision_id===before.published_revision_id);
     await openEditor(s,id);const im=frame(p).locator('[data-type="core/image"] img').first();await im.waitFor({timeout:20000});
-    if(decorative){await selectNativeImage(p,frame(p).locator('[data-type="core/image"]').first());await p.getByLabel(/Mark as decorative|Decorative image/i).first().waitFor();}
+    if(decorative){await selectNativeImage(p,frame(p).locator('[data-type="core/image"]').first());await showBlockSettings(p);await p.getByLabel(/Mark as decorative|Decorative image/i).first().waitFor();}
     ck('fresh actual native reopen exact saved contextual image state',(decorative?await p.getByLabel(/Mark as decorative|Decorative image/i).first().isChecked():await im.getAttribute('alt')===alt)&&(await im.getAttribute('src')).endsWith(asset.src));
     return data;
  }

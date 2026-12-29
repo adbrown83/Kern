@@ -578,7 +578,7 @@ final class BlockRenderer
             $this->invalid('invalid_markup', 'Unexpected image class.');
         }
         if (!isset($img['src']) || !array_key_exists('alt', $img)) {
-            $this->invalid('invalid_markup', 'Image requires src and contextual alt text.');
+            $this->invalid('invalid_markup', 'Image requires src and a canonical alt attribute.');
         }
         $src = $img['src'];
         $caption=null;
@@ -604,7 +604,8 @@ final class BlockRenderer
             if ($img['alt']!==''||($img['role']??null)!=='none') $this->invalid('invalid_alt_text','Decorative images require empty alt and role none.');
         } else {
             if (array_key_exists('role',$img)) $this->invalid('invalid_markup','Unexpected image role.');
-            if (str_starts_with($src,'/media/')&&preg_match('/[^\s\p{Z}\p{Cf}]/u',$img['alt'])!==1) $this->invalid('invalid_alt_text','Supply meaningful contextual alt or explicitly mark the image decorative.');
+            // Empty contextual alt remains a nonblocking authoring warning, not inferred decoration.
+            if (str_starts_with($src,'/media/')&&$img['alt']!==''&&preg_match('/[^\s\p{Z}\p{Cf}]/u',$img['alt'])!==1) $this->invalid('invalid_alt_text','Contextual alt must be empty or contain meaningful text.');
         }
         $id = $attrs['id'] ?? null;
         if (str_starts_with($src,'/media/') && (!MediaAssetPolicy::isRegistered($src)||$id===null)) {

@@ -36,18 +36,22 @@ $pngRecord['renditions']=$rows;$map[$png]=$pngRecord;$bytes[$png]=$pngBytes;
 $map=MediaAssetPolicy::normalize($map);MediaAssetPolicy::validateBytes($map,$bytes);
 check(count($map)===6,'three approved originals and exact three selected companion widths');
 $blocks=new BlockRenderer();$renderer=new ThemeRenderer($blocks);$planner=new SiteReleasePlanner($blocks);$theme=ThemePackage::load($repo.'/themes/starter');$css=ThemePackage::stylesheet($theme);
-$body=image($png,1,'Synthetic & safe <raster>')."\n\n".image($jpg,2)."\n\n".image($webp,3,'',true);
+$body=image($png,1,'Synthetic & safe <raster>')."\n\n".image($jpg,2)."\n\n".image($webp,3,'',true)."\n\n".image($png,1,'');
 $refs=$blocks->mediaReferences($body);
 check($refs===[['path'=>$png,'id'=>1],['path'=>$jpg,'id'=>2],['path'=>$webp,'id'=>3]],'strict references preserve stock IDs and selected primary path order');
 $fragment=$blocks->render($body,$map);
 check(str_contains($fragment,'srcset="'.$rows[0]['path'].' 320w, '.$rows[1]['path'].' 768w, '.$rows[2]['path'].' 1280w, '.$png.' 1600w"')&&str_contains($fragment,'width="1600" height="800"'),'generated deterministic responsive srcset and intrinsic dimensions');
 check(str_contains($fragment,'Synthetic &amp; safe &lt;raster&gt;')&&str_contains($fragment,'src="'.$webp.'" alt="" class="wp-image-3" role="none"'),'contextual alt escaped, intentional decorative empty alt retained');
 check(count($blocks->mediaReferences(image($png,1)."\n\n".image($png,1)))===1,'same asset reference deduplicated');
+check(str_contains($fragment,'src="'.$png.'" alt="" class="wp-image-1" width=')&&!str_contains($fragment,'alt="" class="wp-image-1" role='),'missing contextual alt emits empty canonical alt without inferred decorative role');
 $invalidBodies=[
     'unregistered source scheme'=>str_replace($png,'https://example.invalid/raster.png',image($png,1)),
     'source traversal'=>str_replace($png,'/media/../raster.png',image($png,1)),
     'namespace slash ambiguity'=>str_replace($png,'/media//'.substr($png,7),image($png,1)),
-    'managed blank alt without decorative marker'=>image($png,1,''),
+    'managed missing required alt attribute'=>str_replace(' alt=""','',image($png,1,'')),
+    'managed whitespace-only alt'=>image($png,1,'   '),
+    'managed control alt'=>image($png,1,"bad\nalt"),
+    'managed overlong alt'=>image($png,1,str_repeat('x',501)),
     'managed invisible alt'=>image($png,1,"​"),
     'decorative nonempty alt'=>image($png,1,'not decorative',true),
     'decorative missing role'=>str_replace(' role="none"','',image($png,1,'',true)),
@@ -81,6 +85,7 @@ reject(fn()=>$renderer->validateLayout($theme,'part','header',$layout,$map),'app
 $snapshot=['schema_version'=>3,'origin'=>'https://kern.example.test','site_title'=>'Synthetic media check','items'=>[item('home','/',$body),item('about','/about',textBody()),item('fallback','/404',textBody('Missing'))],'navigation'=>[['label'=>'Home','path'=>'/'],['label'=>'About','path'=>'/about']],'redirects'=>[['source'=>'/old','destination'=>'/about','status'=>301]],'theme'=>$theme,'media'=>$map];
 $plan=$planner->build($snapshot,$map,$css);
 check($plan['media']===$map&&$plan['snapshot_schema_version']===3,'v3 freezes exact selected map in release metadata');
+check(str_contains($plan['artifacts']['index.html'],'src="'.$png.'" alt="" class="wp-image-1" width='),'selected public release permits missing contextual alt, no inferred role');
 check($planner->preview($snapshot,'/',$map,$css)===$plan['artifacts']['index.html'],'preview/public HTML byte parity using frozen media and styles');
 reject(fn()=>$planner->build($snapshot,[],$css),'supplied media differs from snapshot');
 $bad=$snapshot;$bad['schema_version']=2;unset($bad['media']);reject(fn()=>$planner->build($bad,$map,$css),'v2 does not enable uploaded assets');
@@ -99,5 +104,6 @@ $badBytes=$bytes;$badBytes[$png]=$jpgBytes;
 $rBad=$store->publishSite('media-request-3','media-snapshot-3',$snapshot,$map,$badBytes,$css);
 check($rBad['status']==='failed'&&$store->active()['release_id']===$r2['release_id'],'corrupt media build fails, preserves exact previous origin');
 $rolled=$store->rollbackSite('media-rollback-1',$r1['release_id']);
+check(file_get_contents($root.'/current/index.html')===$plan['artifacts']['index.html'],'rollback retains exact public HTML with missing and explicit decorative alt distinction');
 check($rolled['status']==='active'&&$store->active()['media']===$map&&is_file($root.'/current'.$png)&&is_file($root.'/current'.$webp),'rollback restores exact prior media snapshot and selected raster bytes');
 echo "PUBLIC_ROOT=$root\nRESULT $ok passed; $fail failed\n";exit($fail?1:0);

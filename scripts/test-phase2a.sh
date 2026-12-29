@@ -4,7 +4,7 @@
 set -euo pipefail
 R="$(cd "$(dirname "$0")/.." && pwd)"
 MODE="${1:-http}"
-[[ "$MODE" == http || "$MODE" == ui || "$MODE" == native || "$MODE" == directory || "$MODE" == theme || "$MODE" == ui-directory || "$MODE" == ui-theme || "$MODE" == ui-mixed-initial || "$MODE" == generic || "$MODE" == ui-generic || "$MODE" == media || "$MODE" == ui-media || "$MODE" == image-controls || "$MODE" == ui-image-controls || "$MODE" == ux-image-controls || "$MODE" == media-limits || "$MODE" == media-limits-invalid || "$MODE" == media-limit-transition || "$MODE" == ui-media-limits || "$MODE" == fresh-context || "$MODE" == ui-fresh-context || "$MODE" == starter-init || "$MODE" == starter-init-existing || "$MODE" == ui-editor-tools || "$MODE" == gallery || "$MODE" == ui-gallery || "$MODE" == ux-gallery || "$MODE" == users || "$MODE" == users-validation || "$MODE" == ui-users ]] || { echo 'Usage: scripts/test-phase2a.sh native|http|ui|directory|theme|ui-directory|ui-theme|ui-mixed-initial|generic|ui-generic|media|ui-media|image-controls|ui-image-controls|ux-image-controls|media-limits|media-limits-invalid|media-limit-transition|ui-media-limits|fresh-context|ui-fresh-context|starter-init|starter-init-existing|ui-editor-tools|gallery|ui-gallery|ux-gallery|users|users-validation|ui-users'; exit 2; }
+[[ "$MODE" == http || "$MODE" == ui || "$MODE" == native || "$MODE" == directory || "$MODE" == theme || "$MODE" == ui-directory || "$MODE" == ui-theme || "$MODE" == ui-mixed-initial || "$MODE" == generic || "$MODE" == ui-generic || "$MODE" == media || "$MODE" == ui-media || "$MODE" == image-controls || "$MODE" == ui-image-controls || "$MODE" == ux-image-controls || "$MODE" == media-limits || "$MODE" == media-limits-invalid || "$MODE" == media-limit-transition || "$MODE" == ui-media-limits || "$MODE" == fresh-context || "$MODE" == ui-fresh-context || "$MODE" == starter-init || "$MODE" == starter-init-existing || "$MODE" == ui-editor-tools || "$MODE" == ui-image-guidance || "$MODE" == ui-alt-warning || "$MODE" == gallery || "$MODE" == ui-gallery || "$MODE" == ux-gallery || "$MODE" == users || "$MODE" == users-validation || "$MODE" == ui-users ]] || { echo 'Usage: scripts/test-phase2a.sh native|http|ui|directory|theme|ui-directory|ui-theme|ui-mixed-initial|generic|ui-generic|media|ui-media|image-controls|ui-image-controls|ux-image-controls|media-limits|media-limits-invalid|media-limit-transition|ui-media-limits|fresh-context|ui-fresh-context|starter-init|starter-init-existing|ui-editor-tools|ui-image-guidance|ui-alt-warning|gallery|ui-gallery|ux-gallery|users|users-validation|ui-users'; exit 2; }
 for cmd in php initdb postgres pg_isready createdb openssl curl python3 node; do command -v "$cmd" >/dev/null || { echo "Missing $cmd"; exit 2; }; done
 [[ -f "$R/vendor/autoload.php" ]] || { echo 'Run composer install from lock first.'; exit 2; }
 if [[ "$MODE" != native ]]; then [[ -f "$R/public/build/manifest.json" ]] || { echo 'Run npm ci and npm run build first.'; exit 2; }; fi
@@ -46,7 +46,7 @@ export KERN_MEDIA_MAX_UPLOAD_BYTES=8388608 KERN_MEDIA_MAX_DIMENSION=4096 KERN_ME
 export APP_ENV=local APP_DEBUG=false APP_URL="http://127.0.0.1:$ADMINPORT" APP_KEY="base64:$(openssl rand -base64 32)" DB_CONNECTION=pgsql DB_HOST=127.0.0.1 DB_PORT="$PGPORT" DB_DATABASE=kern_test DB_USERNAME=kern_owner DB_PASSWORD="$PGPASSWORD" SESSION_DRIVER=database CACHE_STORE=array LOG_CHANNEL=stderr KERN_EDITOR_PASSWORD="$(openssl rand -hex 16)" KERN_PUBLISHER_PASSWORD="$(openssl rand -hex 16)" KERN_VIEWER_PASSWORD="$(openssl rand -hex 16)" KERN_LAYOUT_ADMIN_PASSWORD="$(openssl rand -hex 16)" KERN_RELEASE_ROOT="$RUN/releases"
 cd "$R"
 php artisan migrate --force --no-interaction
-if [[ "$MODE" == generic || "$MODE" == ui-generic || "$MODE" == media || "$MODE" == ui-media || "$MODE" == image-controls || "$MODE" == ui-image-controls || "$MODE" == ux-image-controls || "$MODE" == media-limits || "$MODE" == media-limits-invalid || "$MODE" == media-limit-transition || "$MODE" == ui-media-limits || "$MODE" == fresh-context || "$MODE" == ui-fresh-context || "$MODE" == starter-init || "$MODE" == starter-init-existing || "$MODE" == ui-editor-tools || "$MODE" == gallery || "$MODE" == ui-gallery || "$MODE" == ux-gallery || "$MODE" == users || "$MODE" == users-validation || "$MODE" == ui-users ]]; then
+if [[ "$MODE" == generic || "$MODE" == ui-generic || "$MODE" == media || "$MODE" == ui-media || "$MODE" == image-controls || "$MODE" == ui-image-controls || "$MODE" == ux-image-controls || "$MODE" == media-limits || "$MODE" == media-limits-invalid || "$MODE" == media-limit-transition || "$MODE" == ui-media-limits || "$MODE" == fresh-context || "$MODE" == ui-fresh-context || "$MODE" == starter-init || "$MODE" == starter-init-existing || "$MODE" == ui-editor-tools || "$MODE" == ui-image-guidance || "$MODE" == ui-alt-warning || "$MODE" == gallery || "$MODE" == ui-gallery || "$MODE" == ux-gallery || "$MODE" == users || "$MODE" == users-validation || "$MODE" == ui-users ]]; then
     export KERN_DEMO_FIXTURES=false GUARD_DISPOSABLE=1 KERN_SITE_TITLE="Guard Generic Site" KERN_SITE_ORIGIN="https://guard-generic.example.test"
     if [[ "$MODE" == starter-init || "$MODE" == starter-init-existing ]]; then
         # First verify real publisher without an approved theme fails closed.
@@ -132,6 +132,8 @@ case "$MODE" in
     fresh-context) python3 tests/guard-fresh-context/http-fresh-context.py | tee "$RUN/guard.log" ;;
     ui-fresh-context) node tests/frame/fresh-context-repro.cjs | tee "$RUN/guard.log" ;;
     ui-editor-tools) node tests/frame/editor-tools-ux.cjs | tee "$RUN/guard.log" ;;
+    ui-image-guidance) node tests/quill-image-guidance/ui-image-guidance.cjs | tee "$RUN/guard.log" ;;
+    ui-alt-warning) node tests/guard-media/ui-alt-warning.cjs | tee "$RUN/guard.log" ;;
     gallery) python3 tests/guard-gallery/http-gallery.py | tee "$RUN/guard.log" ;;
     ui-gallery) node tests/guard-gallery/ui-gallery.cjs | tee "$RUN/guard.log" ;;
     ux-gallery) node tests/frame/gallery-picker-ux.cjs | tee "$RUN/guard.log" ;;
@@ -153,7 +155,7 @@ case "$MODE" in
 esac
 # Focused UX checks deliberately author a private draft only; they do not
 # claim a static publication or outage acceptance. The full UI gate does.
-if [[ ( "$MODE" == ux-image-controls || "$MODE" == ui-fresh-context || "$MODE" == ui-editor-tools || "$MODE" == ux-gallery || "$MODE" == users-validation || "$MODE" == ui-users ) && ! -L "$KERN_RELEASE_ROOT/current" ]]; then
+if [[ ( "$MODE" == ux-image-controls || "$MODE" == ui-fresh-context || "$MODE" == ui-editor-tools || "$MODE" == ui-image-guidance || "$MODE" == ux-gallery || "$MODE" == users-validation || "$MODE" == ui-users ) && ! -L "$KERN_RELEASE_ROOT/current" ]]; then
     echo "Focused private draft UX only; no selected static release in this fresh runtime."
     exit 0
 fi

@@ -158,9 +158,10 @@ def main():
     h.check('invalid actual upload requests leave library unchanged',library(publisher,'status=all')['pagination']['total']==11)
     h.status(editor.post(M+'/'+str(a['id'])+'/retire',{}),403,'ordinary editor cannot retire')
     # Exercise backend canonical grammar independently of actual browser.
-    canonical=image(a,'Guard informative first use')+'\n\n'+image(a,decorative=True)
+    canonical=image(a,'Guard informative first use')+'\n\n'+image(a,decorative=True)+'\n\n'+image(a,'')
     negatives={
-       'empty informative alt':image(a,''),
+       'missing alt attribute':image(a,'').replace(' alt=""',''),
+       'nonempty whitespace-only alt':image(a,'   '),
        'nonvisible informative alt':image(a,'\u200b\u00a0'),
        'unknown numeric ID':image(a,'Guard alt',id=9007199254740990),
        'wrong original ID':image(a,'Guard alt',id=b2['id']),
@@ -180,15 +181,16 @@ def main():
     h.status(designer.post(g.layout_path('part','header')+'/revisions',badLayout),422,'registered uploaded image denied in shared layout first slice')
     h.check('denied shared layout leaves existing draft unchanged',g.layout(designer,'part','header','0.1.0')['draft_revision_id']==header['draft_revision_id'])
     home=page(editor,'Guard media home','/',canonical)
+    h.check('canonical empty normal-image alt saves exact source without inferred decorative flag',home['draft']['body']==canonical and canonical.count('isDecorative')==1)
     fallback=page(editor,'Guard fallback','/404',g.paragraph('Guard not found'))
     unpublished=page(editor,'Guard unpublished asset','/guard-private-media',image(private,'Guard unpublished use'))
     path=C+'/'+home['id']+'/revisions/'+home['draft']['id']+'/preview'
     preview=editor.request(path,html=True);h.status(preview,200,'authorized exact saved managed-media preview')
-    h.check('authorized preview private/no-store and image per-use semantics','no-store' in preview[1].get('Cache-Control',''));inspect_image(preview[2],a,'Guard informative first use',False);inspect_image(preview[2],a,'',True)
+    h.check('authorized preview private/no-store and image per-use semantics','no-store' in preview[1].get('Cache-Control',''));inspect_image(preview[2],a,'Guard informative first use',False);inspect_image(preview[2],a,'',True);inspect_image(preview[2],a,'',False)
     h.status(viewer.request(path,html=True),403,'viewer managed media preview denied')
     first=publish(publisher,[home,fallback],version='0.1.0');old=snapshot(visitor);mf=release_manifest()
     h.check('normal release exact chosen image asset and only companions',mf['snapshot_schema_version']==3 and set(mf['media'])==set(original))
-    inspect_image(old['/'][3],a,'Guard informative first use',False);inspect_image(old['/'][3],a,'',True)
+    inspect_image(old['/'][3],a,'Guard informative first use',False);inspect_image(old['/'][3],a,'',True);inspect_image(old['/'][3],a,'',False)
     check_public_asset(visitor,original)
     for p in set(privateBytes)|set(a2bytes)|set(b2bytes)|{'/guard-private-media','/fixtures/kern-sample.png'}:
         h.status(visitor.request(p,html=True),404,'unselected private media/route excluded from static origin')

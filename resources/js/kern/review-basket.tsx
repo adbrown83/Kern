@@ -6,6 +6,7 @@ import {readLayout} from './layouts';
 import type {LayoutSummary} from './layouts';
 import type {LayoutKind,SiteReceipt} from './site-publication';
 import type {PublicationReview} from './PublishSelection';
+import {savedMissingManagedImageAltCount} from './fixture';
 
 // Persist only explicitly selected opaque identities and immutable revision IDs
 // in this tab. Titles, bodies, fields and permission decisions are never stored.
@@ -76,11 +77,11 @@ export function BasketBanner({types,basket,onReview,onArchive,disabled,shownKeys
     </details>
   </div>;
 }
-export async function resolveContent(ref:Extract<BasketRef,{kind:'content'}>):Promise<ContentRow>{
+export async function resolveContent(ref:Extract<BasketRef,{kind:'content'}>,warn=false):Promise<ContentRow&{missingAltCount:number}>{
   const r=await readContent(ref.id);
   if(r.type!==ref.type||r.draft.id!==ref.revision_id)throw new Error(r.title+': A newer saved revision exists. Remove and reselect this item.');
   return {id:r.id,type:r.type,title:r.title,path:r.path,locale:r.locale,status:r.status,draft_revision_id:r.draft.id,
-    published_revision_id:r.published_revision_id,updated_at:'',capabilities:r.capabilities,fields:r.fields};
+    published_revision_id:r.published_revision_id,updated_at:'',capabilities:r.capabilities,fields:r.fields,missingAltCount:warn?savedMissingManagedImageAltCount(r.draft.body):0};
 }
 export async function resolveBasket(refs:BasketRef[],latest:SiteReceipt|null|undefined,defaultVersion:string|undefined,types:ContentTypeDescriptor[]):Promise<{review:PublicationReview;unauthorized:string[]}>{
   const selection:PublicationReview['selection']=[],archive_ids:string[]=[],layout_selection:NonNullable<PublicationReview['layout_selection']>=[],entries:PublicationReview['entries']=[];
@@ -94,9 +95,9 @@ export async function resolveBasket(refs:BasketRef[],latest:SiteReceipt|null|und
     try{
       if(ref.kind==='content'){
         if(!types.some(d=>d.type===ref.type&&d.active!==false))throw new Error('This content type is unavailable in the active theme. Remove the selection.');
-        const r=await resolveContent(ref);
+        const r=await resolveContent(ref,ref.intent==='publish');
         const removal=ref.intent==='remove';
-        entries.push({key,title:r.title,path:r.path,revisionId:ref.revision_id,action:removal?'Remove':'Publish'});
+        entries.push({key,title:r.title,path:r.path,revisionId:ref.revision_id,action:removal?'Remove':'Publish',missingAltCount:removal?undefined:r.missingAltCount});
         if(removal){if(r.status!=='archived'||!r.capabilities.can_publish_archive){issues.push(r.title+': removal is no longer authorized.');continue;}archive_ids.push(r.id);}
         else if(ref.intent==='archive-only'||r.status==='archived'||!r.capabilities.can_publish||r.published_revision_id===r.draft_revision_id){issues.push(r.title+': not an authorized unpublished change.');continue;}
         else{selection.push({id:r.id,revision_id:ref.revision_id});paths.push(r.path);}

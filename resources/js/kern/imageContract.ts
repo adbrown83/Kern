@@ -8,7 +8,12 @@ export function isManagedImagePath(value:unknown):value is string{
 }
 export function validImageAlt(value:unknown,decorative:boolean):boolean{
   return typeof value==='string'&&new TextEncoder().encode(value).length<=500&&!/[\x00-\x1f\x7f]/.test(value)&&
-    (decorative?value==='':/[^\s\p{Z}\p{Cf}]/u.test(value));
+    (decorative?value==='':value===''||/[^\s\p{Z}\p{Cf}]/u.test(value));
+}
+// An explicit empty description is valid but distinct from intentional
+// decoration. Do not invent alt text or silently set the decorative flag.
+export function missingManagedImageAlt(attrs:Record<string,unknown>):boolean{
+  return isManagedImagePath(attrs.url)&&Number.isSafeInteger(attrs.id)&&Number(attrs.id)>0&&attrs.alt===''&&attrs.isDecorative!==true;
 }
 export const imageAttributeKeys=new Set(['url','alt','caption','sizeSlug','linkDestination','id','isDecorative','blob','width','height','aspectRatio','scale','focalPoint']);
 export function allowedImageURL(value:unknown,managed:boolean):boolean{

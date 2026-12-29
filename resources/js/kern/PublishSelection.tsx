@@ -3,7 +3,7 @@ import {ReviewDialog} from './StudioShell';
 import type {SiteOutcome,SiteReceipt,SiteRequest} from './site-publication';
 export type PublicationReview={
   selection:SiteRequest['selection'];archive_ids:SiteRequest['archive_ids'];layout_selection?:SiteRequest['layout_selection'];theme_version?:string;
-  entries:Array<{key:string;title:string;path:string;revisionId?:string;action:'Publish'|'Remove'|'Layout'}>;
+  entries:Array<{key:string;title:string;path:string;revisionId?:string;action:'Publish'|'Remove'|'Layout';missingAltCount?:number}>;
   blockedReason?:string;
 };
 type Action=(request:SiteRequest,onOutcome:(outcome:SiteOutcome)=>void,signal:AbortSignal)=>Promise<void>;
@@ -95,7 +95,8 @@ export function PublishSelection({latest,canPublishContent,canPublishLayouts=fal
       <p>Only the saved revisions and removals below are selected. Unselected newer drafts remain private.</p>
       {review.theme_version&&<p className="studio-status-text">Approved theme version: <strong>{review.theme_version}</strong>. This exact version will be used for the release.</p>}
       <ul className="studio-review-list">{review.entries.map(entry=><li key={entry.key}><strong>{entry.title}</strong>
-        <small>{entry.action} · {entry.path}{entry.revisionId?' · revision '+entry.revisionId:''}</small></li>)}</ul>
+        <small>{entry.action} · {entry.path}{entry.revisionId?' · revision '+entry.revisionId:''}</small>
+        {!!entry.missingAltCount&&<small className="studio-status-text">Accessibility warning: {entry.missingAltCount===1?'1 image lacks':`${entry.missingAltCount} images lack`} alternative text and {entry.missingAltCount===1?'is':'are'} not marked decorative. Publication can proceed.</small>}</li>)}</ul>
       {review.layout_selection?.length?<p>Shared layout changes may affect all routes using the selected template or part. Publication rebuilds the coherent site.</p>:null}
       {review.blockedReason&&<p role="alert" className="studio-error-text">{review.blockedReason}</p>}
       {latest===undefined&&<p role="alert">Publication status is unavailable. Refresh before publishing.</p>}
