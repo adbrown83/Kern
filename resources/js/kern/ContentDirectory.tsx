@@ -92,8 +92,8 @@ const eligiblePublish=(row:ContentRow)=>row.status==='archived'?!!row.capabiliti
 const eligibleArchive=(row:ContentRow)=>row.status!=='archived'&&!!row.capabilities.can_archive&&!['/','/404','/kern-fixture'].includes(row.path);
 const selectable=(row:ContentRow)=>eligibleArchive(row)||eligiblePublish(row);
 const scope=(q:DirectoryQuery)=>[q.type,q.status,q.publication,q.q].join('\0');
-function rememberScroll(q:DirectoryQuery){try{sessionStorage.setItem('kern-studio-scroll:'+directoryScopeKey(q),String(window.scrollY));}catch{}}
-function restoreScroll(q:DirectoryQuery){try{const key='kern-studio-scroll:'+directoryScopeKey(q),value=sessionStorage.getItem(key);if(value!==null){sessionStorage.removeItem(key);requestAnimationFrame(()=>window.scrollTo(0,Math.max(0,Number(value)||0)));}}catch{}}
+function rememberScroll(q:DirectoryQuery,id?:string){try{sessionStorage.setItem('kern-studio-scroll:'+directoryScopeKey(q),JSON.stringify({y:window.scrollY,id}));}catch{}}
+function restoreScroll(q:DirectoryQuery){try{const key='kern-studio-scroll:'+directoryScopeKey(q),value=sessionStorage.getItem(key);if(value!==null){sessionStorage.removeItem(key);const state=JSON.parse(value);requestAnimationFrame(()=>{const row=typeof state.id==='string'?Array.from(document.querySelectorAll<HTMLElement>('[data-studio-row-id]')).find(el=>el.dataset.studioRowId===state.id):undefined;(row??document.getElementById('main-content'))?.focus({preventScroll:true});window.scrollTo(0,Math.max(0,Number(state.y)||0));});}}catch{}}
 function optionalColumns(descriptor:ContentTypeDescriptor){return (descriptor.columns??[]).filter(c=>c.key.startsWith('fields.'));}
 function preferredColumns(descriptor:ContentTypeDescriptor){
   const allowed=optionalColumns(descriptor).map(c=>c.key);
@@ -214,7 +214,7 @@ export function ContentList({directory:initial,initialQuery,create,onCreated,lat
   return <StudioShell types={directory.types} active={query.type} canViewLayouts={canViewLayouts} onTypeChange={type=>void navigate({...queryRef.current,type,status:'active',publication:'',q:'',page:1})}
     topbar={<p className="studio-breadcrumb"><span>Content</span><span aria-hidden="true">/</span><strong>{labelFor[query.type].many}</strong></p>}>
     <div className="studio-heading-row">
-      <div><h1>{labelFor[query.type].many}</h1><p>{loading?'Loading records…':pagination.total+' '+(pagination.total===1?labelFor[query.type].one.toLowerCase():labelFor[query.type].many.toLowerCase())}</p></div>
+      <div><h1>{labelFor[query.type].many}</h1><p>{loading?'Loading records…':loadError?'Unable to load records':pagination.total+' '+(pagination.total===1?labelFor[query.type].one.toLowerCase():labelFor[query.type].many.toLowerCase())}</p></div>
       {directory.capabilities.can_create&&query.status==='active'&&<button ref={newButton} className="kern-admin-primary" type="button" onClick={()=>setCreating(true)}>New {labelFor[query.type].one.toLowerCase()}</button>}
     </div>
     <div className="studio-list-tools">
@@ -250,7 +250,7 @@ export function ContentList({directory:initial,initialQuery,create,onCreated,lat
             </th>)}<th scope="col"><span className="kern-sr-only">Row actions</span></th>
           </tr></thead><tbody>{rows.map(row=><tr key={row.id} data-selected={selected.has(row.id)}>
             <td className="studio-select-col"><label className="studio-checkbox-target"><input type="checkbox" checked={selected.has(row.id)} disabled={!selectable(row)} aria-label={'Select '+row.title+' ('+row.path+')'} onChange={()=>toggle(row)}/></label></td>
-            {shownColumns.map(col=>col.key==='title'?<th scope="row" key={col.key}><a className="studio-row-title" href={contentHref(row.id,href)} onClick={()=>rememberScroll(query)}>{row.title}</a></th>:
+            {shownColumns.map(col=>col.key==='title'?<th scope="row" key={col.key}><a className="studio-row-title" href={contentHref(row.id,href)} data-studio-row-id={row.id} onClick={()=>rememberScroll(query,row.id)}>{row.title}</a></th>:
               col.key==='path'?<td className="studio-path" key={col.key}>{row.path}</td>:
               col.key==='status'?<td key={col.key}><StatusCell row={row}/></td>:
               col.key==='updated_at'?<td className="studio-date" key={col.key}><time dateTime={row.updated_at}>{dateLabel(row.updated_at)}</time></td>:
@@ -268,12 +268,12 @@ export function ContentList({directory:initial,initialQuery,create,onCreated,lat
           </div>
         </div>
       </div>}
-    {creating&&<NewDraft descriptor={descriptor} create={create} onCreated={record=>{rememberScroll(query);onCreated(record,href);}}
+    {creating&&<NewDraft descriptor={descriptor} create={create} onCreated={record=>{rememberScroll(query,record.id);onCreated(record,href);}}
       onCancel={()=>{setCreating(false);requestAnimationFrame(()=>newButton.current?.focus());}}/>}
     {actionsFor&&<ReviewDialog title={'Actions for '+actionsFor.title} onClose={()=>setActionsFor(null)}
       actions={<button type="button" className="studio-button" onClick={()=>setActionsFor(null)}>Close</button>}>
       <p>{actionsFor.path}</p><div className="studio-row-action-list">
-        <a className="studio-button" href={contentHref(actionsFor.id,href)} onClick={()=>rememberScroll(query)}>{actionsFor.capabilities.can_edit?'Edit':'View details'}</a>
+        <a className="studio-button" href={contentHref(actionsFor.id,href)} onClick={()=>rememberScroll(query,actionsFor.id)}>{actionsFor.capabilities.can_edit?'Edit':'View details'}</a>
         <a className="studio-button" href={contentPreviewHref(actionsFor.id,actionsFor.draft_revision_id)+(themeVersion?'?theme_version='+encodeURIComponent(themeVersion):'')} target="_blank" rel="noopener noreferrer">Preview saved revision <StudioIcon name="external" size={14}/></a>
         {eligiblePublish(actionsFor)&&<button className="studio-button" type="button" onClick={()=>openPublish([actionsFor])}>{actionsFor.status==='archived'?'Review public removal…':'Publish…'}</button>}
         {eligibleArchive(actionsFor)&&<button className="studio-button studio-danger" type="button" onClick={()=>openArchive([actionsFor])}>Archive…</button>}
