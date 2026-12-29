@@ -76,6 +76,11 @@ export function AdminPage(props:Props) {
   const operation = useRef<AbortController|null>(null);
   const allowUnload = useRef(false);
   const [inspectorOpen,setInspectorOpen]=useState(()=>window.matchMedia('(min-width: 769px)').matches);
+  const inspectorToggle=useRef<HTMLButtonElement>(null);
+  function showInspector(open:boolean){setInspectorOpen(open);if(!window.matchMedia('(max-width: 768px)').matches)return;
+    requestAnimationFrame(()=>{const target=open?document.getElementById('studio-inspector-heading'):inspectorToggle.current;
+      target?.focus({preventScroll:true});target?.scrollIntoView({block:'start'});});
+  }
   const [reviewOpen,setReviewOpen]=useState(false);
   const [context,setContext]=useState(props.initialContext);
   const [contextLoading,setContextLoading]=useState(false);
@@ -229,7 +234,7 @@ export function AdminPage(props:Props) {
       <div className="studio-editor-subbar">
         <a className="studio-button studio-secondary" href={back}><StudioIcon name="back" size={16}/>Back to {labelFor[type].many.toLowerCase()}</a>
         <div className="studio-context-label"><span>Content mode</span>{context&&<small>Saved layout · {context.template_id} · theme {context.theme_version}</small>}</div>
-        <button className="studio-button studio-secondary" type="button" aria-expanded={inspectorOpen} aria-controls="studio-inspector" onClick={()=>setInspectorOpen(x=>!x)}>
+        <button className="studio-button studio-secondary" type="button" ref={inspectorToggle} aria-expanded={inspectorOpen} aria-controls="studio-inspector" onClick={()=>showInspector(!inspectorOpen)}>
           <StudioIcon name="details"/>Details</button>
       </div>
       {(contextLoading||contextError||(!contextVerified&&editable&&!!context))&&<div className="studio-context-notice">
@@ -238,7 +243,7 @@ export function AdminPage(props:Props) {
       <div className={'studio-editor-grid'+(inspectorOpen?'':' studio-inspector-collapsed')}>
         <div className="studio-canvas-column">{bodyEditor}</div>
         {inspectorOpen&&<aside className="studio-inspector" id="studio-inspector" aria-labelledby="studio-inspector-heading">
-          <h2 id="studio-inspector-heading">Details</h2>
+          <div className="studio-inspector-heading"><h2 tabIndex={-1} id="studio-inspector-heading">Details</h2><button type="button" className="studio-button studio-inspector-return" onClick={()=>showInspector(false)}>Back to editor</button></div>
           <ContentFields descriptor={props.contentType} title={s.workingTitle} path={s.workingPath} fields={s.workingFields} errors={s.fieldErrors}
             readOnly={!editable} pathReadOnly={['/','/404','/kern-fixture'].includes(s.page.path??'')}
             onTitle={title=>dispatch({type:'edit_title',title})} onPath={path=>dispatch({type:'edit_path',path})}

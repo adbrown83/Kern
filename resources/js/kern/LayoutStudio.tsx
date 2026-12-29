@@ -71,6 +71,11 @@ export function LayoutEditor({initial,theme,types,latest:initialLatest,FixtureEd
   const [reviewed,setReviewed]=useState(false),[resetOpen,setResetOpen]=useState(false),[review,setReview]=useState<PublicationReview|null>(null);
   const basket=useReviewBasket();
   const [latest,setLatest]=useState(initialLatest),[inspector,setInspector]=useState(()=>window.matchMedia('(min-width:769px)').matches);
+  const inspectorToggle=useRef<HTMLButtonElement>(null);
+  function showInspector(open:boolean){setInspector(open);if(!window.matchMedia('(max-width:768px)').matches)return;
+    requestAnimationFrame(()=>{const target=open?document.getElementById('layout-inspector-heading'):inspectorToggle.current;
+      target?.focus({preventScroll:true});target?.scrollIntoView({block:'start'});});
+  }
   const initialBody=useRef(initial.draft?.body??initial.source.body),operation=useRef<AbortController|null>(null),allowUnload=useRef(false);
   const current=entry.draft?.body??entry.source.body,dirty=body!==current;
   const needsReview=entry.source_changed;
@@ -143,7 +148,7 @@ export function LayoutEditor({initial,theme,types,latest:initialLatest,FixtureEd
     <h1 className="kern-sr-only">Edit {entry.label} layout</h1>
     <div className="studio-editor-subbar"><a className="studio-button studio-secondary" href={'/admin/layouts?theme_version='+encodeURIComponent(theme.theme_version)}><StudioIcon name="back"/>Back to layouts</a>
       <div className="studio-context-label">Layout mode <small>{modeName(entry.kind)} · theme {theme.theme_version} · shared site impact</small></div>
-      <button type="button" className="studio-button studio-secondary" aria-controls="layout-inspector" aria-expanded={inspector} onClick={()=>setInspector(x=>!x)}><StudioIcon name="details"/>Details</button>
+      <button type="button" className="studio-button studio-secondary" ref={inspectorToggle} aria-controls="layout-inspector" aria-expanded={inspector} onClick={()=>showInspector(!inspector)}><StudioIcon name="details"/>Details</button>
     </div>
     {!theme.stylesheet&&<p className="studio-context-notice" role="alert">The approved theme stylesheet could not be verified. Layout editing is unavailable.</p>}
     {error&&<div role="alert" className="studio-context-notice">{error}{conflict&&<button className="studio-button" onClick={reload}>Reload saved layout</button>}</div>}
@@ -160,7 +165,7 @@ export function LayoutEditor({initial,theme,types,latest:initialLatest,FixtureEd
           {entry.draft?<details><summary>Saved layout markup (read-only)</summary><pre className="studio-readonly-markup">{entry.draft.body}</pre></details>:<p>No override draft exists.</p>}
         </div>}
       </section></div>
-      {inspector&&<aside id="layout-inspector" className="studio-inspector"><h2>Layout details</h2><p>{entry.label}</p>
+      {inspector&&<aside id="layout-inspector" className="studio-inspector" aria-labelledby="layout-inspector-heading"><div className="studio-inspector-heading"><h2 id="layout-inspector-heading" tabIndex={-1}>Layout details</h2><button type="button" className="studio-button studio-inspector-return" onClick={()=>showInspector(false)}>Back to editor</button></div><p>{entry.label}</p>
         <dl className="studio-layout-metadata"><dt>Kind</dt><dd>{modeName(entry.kind)}</dd><dt>Theme source</dt><dd>{entry.source.theme_version}</dd>
           <dt>Scope</dt><dd>{entry.kind==='part'?entry.region??'Shared part':entry.roles.join(', ')}</dd>
           <dt>Draft</dt><dd>{entry.draft?.mode??'No override'}</dd><dt>Live</dt><dd>{entry.published_revision_id?'Published revision':'Theme default'}</dd></dl>
