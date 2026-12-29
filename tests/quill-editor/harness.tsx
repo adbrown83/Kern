@@ -5,6 +5,7 @@
 import React,{useCallback,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {createBlock,serialize} from '@wordpress/blocks';
+import {init as initGallery} from '@wordpress/block-library/build-module/gallery/index.mjs';
 import {FixtureEditor} from '../../resources/js/kern/FixtureEditor';
 import {expandedFixtureMarkup,fixtureMarkup,emptyParagraphMarkup,equalColumnsMarkup,inspectMarkup,layoutFixtureMarkup,partFixtureMarkup} from '../../resources/js/kern/fixture';
 import '@wordpress/components/build-style/style.css';
@@ -81,6 +82,7 @@ function Harness(){
     <label htmlFor="canonical">Working canonical body</label><textarea id="canonical" readOnly value={dirtyBody} rows={6}/>
   </div>;
 }
+initGallery();
 Object.assign(window,{quillAcceptance:{
   fixtures:defaults,
   siteContext:ctx,
@@ -89,6 +91,7 @@ Object.assign(window,{quillAcceptance:{
     ...keys.map(key=>createBlock('kern/field',{key})),
     createBlock('kern/content'),createBlock('core/paragraph',{content:'Developer-defined layout note.'}),createBlock('kern/part',{id:'footer'})
   ]),
+  nativeGalleryMarkup:(attrs:Record<string,unknown>,children:Record<string,unknown>[])=>serialize([createBlock('core/gallery',attrs,children.map(a=>createBlock('core/image',a)))]),
   nativeImageMarkup:(attrs:Record<string,unknown>)=>serialize([createBlock('core/image',attrs)]),
   inspectContract:(markup:string,contract:Parameters<typeof inspectMarkup>[1])=>{const r=inspectMarkup(markup,contract);return {isValid:r.isValid,issue:r.issue,serialized:r.serialized}},
   inspectLayout:(markup:string,kind:'content'|'template'|'part')=>{const r=inspectMarkup(markup,{mode:kind,layoutFields,layoutParts,layoutEntryId:kind==='part'?'header':undefined});return {isValid:r.isValid,issue:r.issue,serialized:r.serialized}},
