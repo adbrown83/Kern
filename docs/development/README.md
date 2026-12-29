@@ -1,6 +1,10 @@
 # Kern
 Laravel Gutenberg CMS
 
+## Publisher-only user management
+
+Publishers can list and create local Publisher, Editor or Viewer accounts directly in Studio, with a validated password and explicit role. Layout editing is separate and is not automatically granted. No invitations, email, account editing or deletion are included in this first slice. Actual acceptance passed 201 primary HTTP checks, 245 validation checks, 40 native browser checks and 29 PHP/PostgreSQL tests (771 assertions). See [user-management contract and evidence](../architecture/user-management.md).
+
 ## Native editor tools and content focus
 
 Studio opens ordinary content in a focused editable body, with native Add Block and Outline in a dedicated left editing rail, a separate right Details/Block inspector, one exact return breadcrumb, and explicit Show Site Context. Current actual Editor-role testing passed 80 integrated private checks and 39 compact Gallery checks. See [actual editor discoverability evidence](../architecture/editor-discoverability.md) for current scope and prior full-theme/Image/Gallery regression evidence. The context toggle is visual only and does not alter saved content or publication. New style overrides are not included in this gate.
