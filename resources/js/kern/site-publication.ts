@@ -74,13 +74,19 @@ export async function publishSite(request:SiteRequest,onOutcome:(outcome:SiteOut
   try{
     const response=await fetch(endpoint,{method:'POST',credentials:'same-origin',signal,headers:{...headers,'Content-Type':'application/json','X-CSRF-TOKEN':csrf},
       body:JSON.stringify(request)});
-    // 422 is confirmed preflight rejection before a ledger request exists.
-    // It must not be treated as an unknown publication requiring an impossible lookup.
-    if(response.status===422){onOutcome({kind:'rejected',message:'The site rejected this selection before publishing. Check the required pages and saved revisions.'});return;}
-    const outcome=normalizeSiteOutcome(await readJson(response),request);
+    // Both durable failed receipts and ordinary preflight validation may use 422.
+    // Prefer the exact matching ledger receipt. Only a regular Laravel validation
+    // error with no ledger fields proves this request was rejected before acceptance.
+    const raw=await readJson(response);
+    const outcome=normalizeSiteOutcome(raw,request);
     if(outcome&&(response.ok||outcome.kind==='failed'||outcome.kind==='stale')){
       onOutcome(outcome);if(outcome.kind!=='pending')return;
     }
+    if(response.status===422&&record(raw)&&typeof raw.message==='string'&&record(raw.errors)
+      && !['request_id','snapshot_id','status','selection','release_id','active_release_id','published_revisions'].some(key=>key in raw)){
+      onOutcome({kind:'rejected',message:'The site rejected this selection before publishing. Check the required pages and saved revisions.'});return;
+    }
+    // Ambiguous or malformed receipt: reconcile the original request ID only.
   }catch(error){if(signal.aborted)throw error;}
   await reconcileSite(request,onOutcome,signal);
 }

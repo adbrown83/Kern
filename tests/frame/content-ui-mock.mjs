@@ -16,7 +16,7 @@ const types=[
   {type:'staff',label:'Staff',schema_version:1,fields:[{name:'role',type:'string',required:true,max_length:160}]},
   {type:'article',label:'Articles',schema_version:1,fields:[{name:'summary',type:'string',required:true,max_length:500},{name:'published_on',type:'date',required:true}]},
 ];
-let contributor=false,failNextSave=false,failNextPreflight=false,holdNextPublication=false,latest=null,activeRelease=null,pendingInput=null;
+let contributor=false,failNextSave=false,failNextPreflight=false,failNextBuild=false,holdNextPublication=false,latest=null,activeRelease=null,pendingInput=null;
 let requestLog=[],previewRead=null,newId=null;
 const records=new Map();
 const emptyBody='<!-- wp:paragraph -->\n<p></p>\n<!-- /wp:paragraph -->';
@@ -69,7 +69,7 @@ const server=createServer(async(req,res)=>{
     if(url.pathname===pub&&req.method==='POST'){
       assert(!contributor);assert.equal(req.headers['x-csrf-token'],'synthetic-test-only');
       const input=await getBody(req);requestLog.push({kind:'publish',input});
-      if(failNextPreflight){failNextPreflight=false;return response(res,422,{message:'Synthetic preflight rejection'});}
+      if(failNextPreflight){failNextPreflight=false;return response(res,422,{message:'Synthetic preflight rejection',errors:{selection:['Required pages']}});}
       assert.deepEqual(input.archive_ids,[]);assert(input.selection.length>0);
       if(pendingInput){assert.deepEqual(input,pendingInput,'Resume must send exact original request and selection');pendingInput=null;}
       if(holdNextPublication){
@@ -78,6 +78,13 @@ const server=createServer(async(req,res)=>{
           active_release_id:activeRelease,selection:input.selection,archive_ids:[],
           published_revisions:Object.fromEntries([...records.values()].filter(x=>x.published_revision_id).map(x=>[x.id,x.published_revision_id])),error_reason:null};
         return response(res,202,latest);
+      }
+      if(failNextBuild){
+        failNextBuild=false;
+        latest={request_id:input.request_id,snapshot_id:randomUUID(),status:'failed',release_id:null,
+          active_release_id:activeRelease,selection:input.selection,archive_ids:[],
+          published_revisions:Object.fromEntries([...records.values()].filter(x=>x.published_revision_id).map(x=>[x.id,x.published_revision_id])),error_reason:'Synthetic renderer failure'};
+        return response(res,422,latest);
       }
       if(!activeRelease)assert(input.selection.some(x=>x.id===home.id)&&input.selection.some(x=>x.id===fallback.id));
       for(const item of input.selection){const r=records.get(item.id);assert.equal(item.revision_id,r.draft.id);r.published_revision_id=item.revision_id;}
@@ -186,6 +193,13 @@ try{
   const one=requestLog.filter(x=>x.kind==='publish').at(-1).input;assert.deepEqual(one,onePending);
   assert.deepEqual(one.selection,[{id:newId,revision_id:created.draft.id}]);
   assert.equal(privateDraft.published_revision_id,null);assert(home.published_revision_id);
+  const previouslyLive=created.published_revision_id;
+  await page.getByLabel('Summary',{exact:true}).fill('New draft for failed build');await save.click();
+  await status.filter({hasText:'Draft saved. Not published.'}).waitFor();
+  failNextBuild=true;await publish.click();
+  await page.getByRole('alert').filter({hasText:'Publish failed. The preceding release remains live.'}).waitFor();
+  assert.equal(created.published_revision_id,previouslyLive);
+  assert.equal(await publish.isDisabled(),false);
   await page.getByLabel('Summary',{exact:true}).fill('Local unsaved conflict');
   failNextSave=true;await save.click();
   await page.getByRole('alert').filter({hasText:'A newer draft exists'}).waitFor();
@@ -202,7 +216,7 @@ try{
   await cpage.getByRole('heading',{name:'Edit service',exact:true}).waitFor();
   assert(await cpage.getByRole('button',{name:'Publish',exact:true}).isDisabled());
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
-  console.log('PASS real bundled shell + Gutenberg with mocked HTTP: keyboard, explicit first publication, same-ID/selection durable resume across reopen + editor, protected paths, preflight rejection recovery, draft privacy, empty/list/create, typed field/path/SEO exact save, last keystroke, preview revision, single selection, conflict and contributor controls, responsive smoke.');
+  console.log('PASS real bundled shell + Gutenberg with mocked HTTP: keyboard, explicit first publication, same-ID/selection durable resume across reopen + editor, protected paths, preflight rejection and durable failed 422 retention, draft privacy, empty/list/create, typed field/path/SEO exact save, last keystroke, preview revision, single selection, conflict and contributor controls, responsive smoke.');
   console.log('NOT tested here: real Laravel auth, Postgres storage, Press output, renderer security, WCAG conformance.');
   await context.close();
 }finally{if(browser)await browser.close();await new Promise(resolve=>server.close(resolve));}
