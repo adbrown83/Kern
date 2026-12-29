@@ -54,3 +54,42 @@ This shell smoke does not exercise the actual database, publication engine,
 layout source/reset API, context integrity or theme fidelity. Guard's merged
 acceptance owns those checks. Earlier Phase 2A script records the prior shell
 and is intended for the Phase 2A checkpoint rather than this Studio UI.
+
+## Media B2a browser smoke
+
+The library and native single-image picker share the same validated media API
+adapter. Media belongs to the authenticated site, and the picker only allows
+active images. It does not edit bytes, delete assets, alter existing per-block
+alt text or change a public release. Uploaded assets are initially private;
+Press and Mill own the real immutable storage, rendition, authorization and
+publication contract. Layout/part upload selection is out of scope.
+
+With root locked frontend dependencies and the pinned test-only browser tools
+installed (see `tests/browser-tools/README.md`), run:
+
+```sh
+npm run typecheck
+npm run test:admin
+npm run build
+npx --no-install vite build --config tests/frame/vite.media.config.ts
+node tests/frame/media-ui-mock.mjs
+```
+
+The fixture build lives inside the ignored `public/build/media-picker-test`
+directory and is not an application entry or production asset. The synthetic
+loopback HTTP API generates tiny PNG bytes in memory; no test image files,
+archived screenshots, executable browser or runtime artifacts belong in source.
+Optional `FRAME_SCREENSHOTS` points to a disposable directory outside the
+checkout for visual inspection.
+
+Actual Chromium exercises 125-image pagination and search, grid/list
+selection, authenticated multipart XHR upload/status, rejection, dedup with
+retained metadata, uncertain response followed by explicit refresh, retirement
+and role-aware controls, malformed nonlocal asset-path rejection, active-only
+picker and retired-selection race rejection, explicit selection, parent and
+same-origin iframe trigger focus restoration, 390px no page overflow, mobile
+details focus/return, and visible skip link/target without grid reflow. This
+isolated smoke is not evidence of actual image decoder safety, real PostgreSQL
+or file storage, stock Gutenberg Image insertion/replacement, public asset
+reachability, rendition parity, rollback or outage behavior. Quill, Press, Mill
+and Guard test those real contracts in the merged disposable runtime.
