@@ -5,6 +5,7 @@ import {useBlockProps} from '@wordpress/block-editor';
 export type EditorMode = 'content' | 'template' | 'part';
 export type LayoutContract = {
   mode?: EditorMode;
+  managedMedia?: boolean;
   layoutFields?: readonly string[];
   layoutParts?: readonly string[];
   layoutEntryId?: string;

@@ -92,6 +92,17 @@ final class SiteSnapshot
         $snapshot=['schema_version'=>$theme===null?1:2,'origin'=>config('kern.site_origin'),'site_title'=>config('kern.site_title'),
             'items'=>$items,'navigation'=>$nav,'redirects'=>$redirects];
         if ($theme!==null) $snapshot['theme']=$theme;
+        try {
+            $media=app(\App\Domain\Media\MediaRepository::class)->mapForBodies(array_column($items,'body'));
+            $registered=array_filter(array_keys($media),fn($path)=>MediaAssetPolicy::isRegistered($path));
+            if ($registered!==[]&&$theme===null) $this->invalid('theme_version','Managed images require an approved themed site.');
+            if ($theme!==null&&(!config('kern.demo_fixtures')||$registered!==[])) {
+                $refs=[];
+                foreach ($items as $item) $refs=array_merge($refs,app(BlockRenderer::class)->mediaReferences($item['body']));
+                $snapshot['schema_version']=3;
+                $snapshot['media']=MediaAssetPolicy::assertSelected($media,$refs);
+            }
+        } catch (RenderValidationException $e) { $this->invalid('selection',$e->getMessage()); }
         return $snapshot;
     }
 

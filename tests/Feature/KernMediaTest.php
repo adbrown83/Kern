@@ -1,0 +1,88 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Domain\Media\ImageProcessor;
+use App\Domain\Media\MediaRepository;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+use Tests\TestCase;
+
+final class KernMediaTest extends TestCase
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
+        if (DB::getDriverName()!=='pgsql'||DB::connection()->getDatabaseName()!=='kern_test') $this->fail('Disposable PostgreSQL kern_test required.');
+        DB::beginTransaction();
+    }
+    protected function tearDown(): void
+    {
+        if (DB::transactionLevel()>0) DB::rollBack();
+        parent::tearDown();
+    }
+    private function actor(): int {return (int)DB::table('users')->where('email','editor@kern.test')->value('id');}
+    private function png(int $w,int $h,int $rgb): string
+    {
+        $chunk=fn($tag,$data)=>pack('N',strlen($data)).$tag.$data.pack('N',crc32($tag.$data));
+        $row="\0".str_repeat(substr(pack('N',$rgb),1),$w);
+        return "\x89PNG\r\n\x1a\n".$chunk('IHDR',pack('NNCCCCC',$w,$h,8,2,0,0,0)).$chunk('IDAT',gzcompress(str_repeat($row,$h))).$chunk('IEND','');
+    }
+    public function test_native_decode_immutable_registry_dedup_and_namespaced_membership(): void
+    {
+        $processor=app(ImageProcessor::class);$repo=app(MediaRepository::class);$author=$this->actor();
+        $first=$processor->process($this->png(640,320,0x287850));$second=$processor->process($this->png(960,480,0x287850));
+        $one=$repo->import($first,'First','Green plane',$author);$two=$repo->import($second,'Second','Green plane two',$author);
+        $this->assertTrue($one['created']);$this->assertTrue($two['created']);
+        $a=$one['item'];$b=$two['item'];$this->assertNotSame($a['id'],$b['id']);
+        $duplicate=$repo->import($first,'Different title','Not replacement',$author);
+        $this->assertFalse($duplicate['created']);$this->assertSame($a,$duplicate['item']);
+        $this->assertSame([320],array_column($a['renditions'],'width'));
+        $this->assertSame([320,768],array_column($b['renditions'],'width'));
+        $this->assertSame($a['renditions'][0]['sha256'],$b['renditions'][0]['sha256']);
+        $this->assertNotSame($a['renditions'][0]['path'],$b['renditions'][0]['path']);
+        $this->assertNull($repo->readRendition($a['original_sha256'],$b['renditions'][1]['sha256'],'png'));
+        $this->assertSame($a['id'],$repo->readRendition($a['original_sha256'],$a['renditions'][0]['sha256'],'png')['id']);
+        $this->assertSame($b['id'],$repo->readRendition($b['original_sha256'],$b['renditions'][0]['sha256'],'png')['id']);
+        $this->assertSame(4,DB::table('media_blobs')->count());
+        $this->assertTrue($repo->retire($a['id'],$author)['retired']);
+        $this->assertTrue($repo->retire($a['id'],$author)['retired']);
+        $this->assertSame(1,DB::table('media_retirements')->count());
+        $this->assertSame(1,$repo->list('','active',1,25)['pagination']['total']);
+        $this->assertSame(1,$repo->list('','retired',1,25)['pagination']['total']);
+        $this->assertNotNull($repo->readRendition($a['original_sha256'],$a['original_sha256'],'png'));
+        foreach (['media_blobs','media_assets','media_renditions','media_retirements'] as $table) {
+            DB::beginTransaction();
+            try {DB::table($table)->delete();$this->fail('Immutable media delete accepted.');}
+            catch (QueryException) {$this->assertTrue(true);}
+            finally {DB::rollBack();}
+        }
+        DB::beginTransaction();
+        try {DB::table('media_assets')->where('id',$a['id'])->update(['title'=>'Mutation']);$this->fail('Immutable metadata update accepted.');}
+        catch (QueryException) {$this->assertTrue(true);}
+        finally {DB::rollBack();}
+        $this->assertSame('First',$repo->show($a['id'])['title']);
+    }
+    public function test_capacity_exact_boundaries_and_database_asset_quota(): void
+    {
+        MediaRepository::assertCapacity(499,MediaRepository::MAX_LIBRARY_BYTES-1,1);
+        foreach ([[500,0,0],[499,MediaRepository::MAX_LIBRARY_BYTES-1,2]] as $args) {
+            try {MediaRepository::assertCapacity(...$args);$this->fail('Quota accepted.');}
+            catch (ValidationException) {$this->assertTrue(true);}
+        }
+        // Actual distinct valid 1x1 PNG bytes provide inexpensive DB quota setup,
+        // independent of running a decoder process 500 times.
+        $author=$this->actor();
+        for ($i=0;$i<MediaRepository::MAX_ASSETS;$i++) {
+            $bytes=$this->png(1,1,$i);$sha=hash('sha256',$bytes);
+            DB::insert("INSERT INTO media_blobs(sha256,mime,width,height,size,bytes) VALUES (?,'image/png',1,1,?,decode(?,'base64'))",[$sha,strlen($bytes),base64_encode($bytes)]);
+            DB::table('media_assets')->insert(['original_sha256'=>$sha,'title'=>'Synthetic quota','default_alt'=>'','author_id'=>$author]);
+        }
+        $this->assertSame(MediaRepository::MAX_ASSETS,DB::table('media_assets')->count());
+        $new=app(ImageProcessor::class)->process($this->png(2,2,0x206040));
+        try {app(MediaRepository::class)->import($new,'Over quota','',$author);$this->fail('Asset quota accepted.');}
+        catch (ValidationException) {$this->assertTrue(true);}
+        $this->assertSame(MediaRepository::MAX_ASSETS,DB::table('media_assets')->count());
+    }
+}

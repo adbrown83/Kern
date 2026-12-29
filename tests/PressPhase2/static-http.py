@@ -23,7 +23,7 @@ parser.add_argument("--serve", type=int, metavar="PORT", help="serve continuousl
 args = parser.parse_args()
 ROOT = args.root
 MIMES = {".html": "text/html; charset=utf-8", ".png": "image/png",
-         ".css": "text/css; charset=utf-8", ".xml": "application/xml; charset=utf-8",
+         ".jpg": "image/jpeg", ".webp": "image/webp", ".css": "text/css; charset=utf-8", ".xml": "application/xml; charset=utf-8",
          ".txt": "text/plain; charset=utf-8"}
 
 
@@ -72,7 +72,7 @@ class ManifestOrigin(http.server.BaseHTTPRequestHandler):
         else:
             status, artifact = 404, manifest["fallback"]["artifact"]
 
-        if not re.fullmatch(r"(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.(?:html|png|css|xml|txt)", artifact):
+        if not (re.fullmatch(r"(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.(?:html|png|css|xml|txt)", artifact) or re.fullmatch(r"media/[a-f0-9]{64}/[a-f0-9]{64}\.(?:png|jpg|webp)", artifact)):
             self.send_error(503)
             return
         candidate = public / artifact

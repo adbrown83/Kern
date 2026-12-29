@@ -3,6 +3,7 @@
 namespace App\Domain\Publishing;
 
 use App\Domain\Content\Fixture;
+use App\Domain\Media\MediaRepository;
 use App\Domain\Theme\ThemeRepository;
 use App\Domain\Theme\LayoutService;
 use Illuminate\Support\Facades\DB;
@@ -54,6 +55,15 @@ final class SitePublicationService
             $snapshot=DB::transaction(fn()=>$this->snapshots->freeze($selection,$archives,$previous,$theme));
             $snapshotId=(string)Str::uuid();
             $assets=$this->assetIdentity($theme);
+            if ($snapshot['schema_version']===3) {
+                try {
+                    $media=$snapshot['media'];
+                    MediaAssetPolicy::validateBytes($media,app(MediaRepository::class)->bytesForMap($media,$assets['image']));
+                    $assets['media_metadata']=$this->encode($media);
+                } catch (RuntimeException $e) {
+                    throw ValidationException::withMessages(['selection'=>'Selected media cannot be verified within release bounds.']);
+                }
+            }
             $known=DB::transaction(function () use($requestId,$selection,$archives,$fingerprint,$author,$snapshot,$snapshotId,$assets,$theme,$layoutSelection,$themeVersion) {
                 DB::table('site_publication_requests')->insert([
                     'request_id'=>$requestId,'snapshot_id'=>$snapshotId,'kind'=>'publish','fingerprint'=>$fingerprint,
@@ -134,7 +144,7 @@ final class SitePublicationService
                 $theme=app(ThemeRepository::class)->package(ThemeRepository::BASE_VERSION);
             }
             [$snapshot,$path]=$this->previewSnapshot($active,$pageId,$revisionId,$theme);
-            return (new SiteReleasePlanner($this->renderer))->preview($snapshot,$path,config('kern.fixture_media'),$theme?ThemePackage::stylesheet($theme):$this->css());
+            return (new SiteReleasePlanner($this->renderer))->preview($snapshot,$path,$snapshot['media']??config('kern.fixture_media'),$theme?ThemePackage::stylesheet($theme):$this->css());
         });
     }
 
@@ -149,7 +159,7 @@ final class SitePublicationService
             $context=new SitePageContext($plan['origin'],$plan['site_title'],$path,$item['locale'],$seo['canonical_path'],$seo['description'],$seo['noindex'],$plan['navigation']);
             $renderer=new ThemeRenderer($this->renderer);
             $template=$renderer->select($theme,$item);
-            return ['context'=>$renderer->editorContext($theme,$item,config('kern.fixture_media'),$context),'template_id'=>$template['id'],'theme_version'=>$theme['manifest']['version']];
+            return ['context'=>$renderer->editorContext($theme,$item,$snapshot['media']??config('kern.fixture_media'),$context),'template_id'=>$template['id'],'theme_version'=>$theme['manifest']['version']];
         });
     }
 
@@ -190,7 +200,7 @@ final class SitePublicationService
             $rev=$this->activeMap($active)[$contentId]??$item->draft_revision_id;
             [$snapshot,$path]=$this->previewSnapshot($active,$contentId,$rev,$theme);
             if ($kind==='template') foreach ($snapshot['items'] as &$record) if ($record['id']===$contentId) $record['template_id']=$id;
-            return (new SiteReleasePlanner($this->renderer))->preview($snapshot,$path,config('kern.fixture_media'),ThemePackage::stylesheet($theme));
+            return (new SiteReleasePlanner($this->renderer))->preview($snapshot,$path,$snapshot['media']??config('kern.fixture_media'),ThemePackage::stylesheet($theme));
         });
     }
 
@@ -248,7 +258,23 @@ final class SitePublicationService
                     $store->rollbackSite($request->request_id,$request->source_release_id);
                 } else {
                     $snapshot=json_decode($request->snapshot,true,512,JSON_THROW_ON_ERROR);
-                    if (($snapshot['schema_version']??null)===2) {
+                    if (($snapshot['schema_version']??null)===3) {
+                        try {
+                            $css=ThemePackage::stylesheet($snapshot['theme']);
+                            $image=base64_decode($request->frozen_image_base64??'',true);
+                            $media=MediaAssetPolicy::normalize($snapshot['media']);
+                            if (!is_string($image)||!hash_equals($request->image_sha256,hash('sha256',$image))||
+                                !hash_equals($request->theme_sha256,hash('sha256',$css))||
+                                $media!==MediaAssetPolicy::normalize(json_decode($request->media_metadata,true,512,JSON_THROW_ON_ERROR))) {
+                                throw new RuntimeException('Frozen assets differ.');
+                            }
+                            $bytes=app(MediaRepository::class)->bytesForMap($media,$image);
+                            MediaAssetPolicy::validateBytes($media,$bytes);
+                            $store->publishSite($request->request_id,$request->snapshot_id,$snapshot,$media,$bytes,$css);
+                        } catch (RuntimeException $e) {
+                            $this->recordFailure($request->request_id,'frozen_assets_corrupt');
+                        }
+                    } elseif (($snapshot['schema_version']??null)===2) {
                         $css=ThemePackage::stylesheet($snapshot['theme']);
                         $image=base64_decode($request->frozen_image_base64??'',true);
                         if(!is_string($image)||!hash_equals($request->image_sha256,hash('sha256',$image))||!hash_equals($request->theme_sha256,hash('sha256',$css))) {
@@ -330,7 +356,12 @@ final class SitePublicationService
         ksort($expected); ksort($actual);
         if ($expected!==$actual) throw new RuntimeException('Active manifest differs from the frozen revision selection.');
         $layoutMap=[];
-        if (($snapshot['schema_version']??null)===2) {
+        if (in_array($snapshot['schema_version']??null,[2,3],true)) {
+            if ($snapshot['schema_version']===3 && (($active['snapshot_schema_version']??null)!==3 ||
+                MediaAssetPolicy::normalize($active['media']??[])!==MediaAssetPolicy::normalize($snapshot['media']) ||
+                MediaAssetPolicy::normalize(json_decode($request->media_metadata,true,512,JSON_THROW_ON_ERROR))!==MediaAssetPolicy::normalize($snapshot['media']))) {
+                throw new RuntimeException('Active media map differs from frozen selection.');
+            }
             $theme=$snapshot['theme']??throw new RuntimeException('Missing frozen theme.');
             $installed=app(ThemeRepository::class)->package($theme['manifest']['version']);
             if (!hash_equals($installed['digest'],$theme['digest'])) throw new RuntimeException('Frozen theme source version does not match installed immutable identity.');

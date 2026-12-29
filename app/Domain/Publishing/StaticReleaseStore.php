@@ -118,7 +118,11 @@ final class StaticReleaseStore
         ]));
         return $this->prepareBuild($requestId, ['snapshot_id' => $snapshotId], $fingerprint,
             function (string $stage) use ($snapshot, $snapshotHash, $approvedMediaMap, $mediaBytesByPath, $trustedThemeCss, $assetHashes): array {
-                $this->validateAssets($approvedMediaMap, $mediaBytesByPath, false);
+                if (($snapshot['schema_version']??null)===3) {
+                    MediaAssetPolicy::validateBytes($approvedMediaMap,$mediaBytesByPath);
+                } else {
+                    $this->validateAssets($approvedMediaMap, $mediaBytesByPath, false);
+                }
                 $plan = (new SiteReleasePlanner($this->renderer))->build($snapshot, $approvedMediaMap, $trustedThemeCss);
                 $artifacts = $plan['artifacts'];
                 unset($plan['artifacts']);
@@ -304,7 +308,8 @@ final class StaticReleaseStore
 
     private function assertArtifactPath(string $path): void
     {
-        if (!preg_match('~\A(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.(?:html|png|css|xml|txt)\z~D', $path)) {
+        if (!preg_match('~\A(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.(?:html|png|css|xml|txt)\z~D', $path)
+            && !(str_starts_with($path,'media/')&&MediaAssetPolicy::isRegistered('/'.$path))) {
             throw new \RuntimeException('Unsafe release artifact path.');
         }
     }
@@ -550,11 +555,32 @@ final class StaticReleaseStore
             }
         }
         foreach ($manifest['asset_sha256'] as $path => $digest) {
-            if (!is_string($path) || !preg_match('~\A/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.(?:png|css)\z~D', $path)
+            if (!is_string($path) || (!preg_match('~\A/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.(?:png|css)\z~D', $path)
+                && !(str_starts_with($path,'/media/')&&MediaAssetPolicy::isRegistered($path)))
                 || ($manifest['artifact_sha256'][ltrim($path, '/')] ?? null) !== $digest) {
                 throw new \RuntimeException('Asset and artifact manifest disagree.');
             }
             $expected[] = ltrim($path, '/');
+        }
+        if (($manifest['snapshot_schema_version']??null)===3) {
+            if (!is_array($manifest['media']??null)) throw new \RuntimeException('Missing exact selected media metadata.');
+            $map=MediaAssetPolicy::normalize($manifest['media']);
+            $mediaBytes=[];$total=0;
+            foreach ($map as $path=>$record) {
+                $file=$release.'/public'.$path;
+                if (is_link($file)||!is_file($file)||!isset($manifest['asset_sha256'][$path])||filesize($file)>8*1024*1024) throw new \RuntimeException('Missing selected media artifact.');
+                $total+=filesize($file);
+                if ($total>64*1024*1024) throw new \RuntimeException('Selected media exceeds retained release limit.');
+                $bytes=file_get_contents($file);
+                if (!is_string($bytes)||hash('sha256',$bytes)!==$manifest['asset_sha256'][$path]) throw new \RuntimeException('Selected media checksum mismatch.');
+                $mediaBytes[$path]=$bytes;
+            }
+            MediaAssetPolicy::validateBytes($map,$mediaBytes);
+            foreach ($manifest['asset_sha256'] as $path=>$hash) {
+                if (str_starts_with($path,'/media/')&&!isset($map[$path])) throw new \RuntimeException('Unexpected registered media artifact.');
+            }
+        } else {
+            foreach ($manifest['asset_sha256'] as $path=>$hash) if (str_starts_with($path,'/media/')) throw new \RuntimeException('Registered media requires v3 metadata.');
         }
         sort($expected, SORT_STRING);
         $declared = array_keys($manifest['artifact_sha256']);

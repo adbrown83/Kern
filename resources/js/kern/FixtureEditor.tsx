@@ -8,11 +8,14 @@ import type { EditorHistory } from './editorHistory';
 import { LayoutContractContext, permittedLayoutBlocks, type LayoutContract } from './layoutBlocks';
 import { protectedContext, verifiedStylesheet, type SiteEditorContext, type ThemeEditorStylesheet } from './siteContext';
 export type {SiteEditorContext,ThemeEditorStylesheet} from './siteContext';
+import {ManagedMediaContext,ManagedImageContentControls,managedMediaUpload} from './managedImageEditor';
+import {allowedImageURL} from './imageContract';
 import themeCss from '../../../themes/starter/theme.css?inline';
 
 export type FixtureEditorProps = LayoutContract & {
   siteContext?: SiteEditorContext;
   layoutStylesheet?: ThemeEditorStylesheet;
+  enableManagedMedia?: boolean;
   initialMarkup: string;
   onPersistentMarkupChange: (markup: string) => void;
   onReady?: () => void;
@@ -32,8 +35,9 @@ const settings = {
   // arbitrary design attributes in this deliberately constrained block set.
 };
 
-export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady, onInvalidBlocks, onContextValidity, readOnly = false, mode='content',layoutFields,layoutParts,layoutEntryId,siteContext,layoutStylesheet }: FixtureEditorProps) {
-  const contract:LayoutContract={mode,layoutFields,layoutParts,layoutEntryId};
+export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady, onInvalidBlocks, onContextValidity, readOnly = false, mode='content',layoutFields,layoutParts,layoutEntryId,siteContext,layoutStylesheet,enableManagedMedia=false }: FixtureEditorProps) {
+  const managedMedia=enableManagedMedia&&mode==='content';
+  const contract:LayoutContract={mode,layoutFields,layoutParts,layoutEntryId,managedMedia};
   const sourceStyle=mode==='content'?siteContext?.stylesheet:layoutStylesheet??siteContext?.stylesheet;
   const stylePath=sourceStyle?.path,styleHash=sourceStyle?.sha256,styleBytes=sourceStyle?.bytes;
   const [approvedStyle,setApprovedStyle]=useState<{path:string;sha256:string;bytes:string;css:string|null}|null>(null);
@@ -51,7 +55,8 @@ export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady
   const hasContextOrStyle=!!siteContext||!!layoutStylesheet;
   const stylePending=hasContextOrStyle&&styleShape&&!checked;
   const styleIssue=hasContextOrStyle&&(!styleShape||(checked&&approvedStyle.css===null));
-  const allowedSettings=useMemo(()=>({...settings,allowedBlockTypes:[...allowedBlockTypes,...permittedLayoutBlocks({mode,layoutEntryId})]}),[mode,layoutEntryId]);
+  const allowedSettings=useMemo(()=>({...settings,allowedBlockTypes:[...allowedBlockTypes,...permittedLayoutBlocks({mode,layoutEntryId})],
+    ...(managedMedia&&!readOnly?{mediaUpload:managedMediaUpload,allowedMimeTypes:{png:'image/png',jpg:'image/jpeg',webp:'image/webp'},imageDefaultSize:'full',imageSizes:[{slug:'full',name:'Full size'}],imageEditing:false}:{})}),[mode,layoutEntryId,managedMedia,readOnly]);
   // Intentionally read markup only as a mount input; parent remounts for a deliberate reopen.
   const [initial] = useState(() => inspectMarkup(initialMarkup,contract));
   const [blocks, setBlocks] = useState(initial.blocks);
@@ -81,6 +86,8 @@ export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady
   };
   const update = (next: ReturnType<typeof parse>) => {
     if (readOnly || !initial.isValid) return;
+    const unsafe=(nodes:ReturnType<typeof parse>):boolean=>nodes.some(b=>(b.name==='core/image'&&!allowedImageURL(b.attributes.url,managedMedia))||unsafe(b.innerBlocks??[]));
+    if(unsafe(next)){setPasteNotice('External image URLs are not supported. Use the approved media library.');return;}
     setBlocks(next);
     setPasteNotice('');
     const error=compatibilityIssue(next,contract) ?? (next.length===0 ? 'Add at least one block before saving.' : null);
@@ -131,12 +138,25 @@ export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady
     // plain-text MIME slot, refuse unsupported/corrupt input instead of
     // allowing Gutenberg's paste transforms to silently salvage it.
     const text=event.clipboardData.getData('text/plain');
+    const html=event.clipboardData.getData('text/html');
+    if(/<img\b/i.test(html)||event.clipboardData.types.includes('text/uri-list')){
+      event.preventDefault();event.stopPropagation();
+      setPasteNotice('Use the approved media library; external image pastes are not supported.');return;
+    }
     if(text.trimStart().startsWith('<!-- wp:')&&!inspectMarkup(text,contract).isValid){
       event.preventDefault();event.stopPropagation();
       setPasteNotice('Unsupported block markup was not pasted. Your clipboard and document are unchanged.');
     }
   };
 
+  const rejectExternalDrop=(event:React.DragEvent<HTMLDivElement>)=>{
+    const types=Array.from(event.dataTransfer.types);
+    if(types.includes('Files')&&!types.includes('text/uri-list'))return;
+    const text=event.dataTransfer.getData('text/uri-list')+' '+event.dataTransfer.getData('text/html')+' '+event.dataTransfer.getData('text/plain');
+    if(types.includes('text/uri-list')||/<img\b|wp:image|https?:\/\//i.test(text)){
+      event.preventDefault();event.stopPropagation();setPasteNotice('Use the approved media library; external image drops are not supported.');
+    }
+  };
   if (!initial.isValid) return (
     <section aria-label="Read-only original document">
       <p role="alert">This document cannot be edited safely. {initial.issue} Its original markup remains unchanged.</p>
@@ -161,20 +181,23 @@ export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady
       {context.issue&&<p role="status">{context.issue}</p>}
       {context.sections&&<p className="kern-context-status">Saved site layout · header, footer and layout bindings are protected. Only the body is editable here.</p>}
       <SlotFillProvider>
+        <ManagedMediaContext.Provider value={{enabled:managedMedia&&!readOnly,notice:setPasteNotice}}>
         <LayoutContractContext.Provider value={contract}>
         <BlockEditorProvider value={blocks} settings={allowedSettings}
           onInput={(next) => update(next)} onChange={(next) => update(next)}>
           <BlockCanvas height="640px" styles={[{ css },{css: `.kern-layout-slot{display:grid;gap:.35rem;padding:1rem;border:1px dashed #74837b;background:#f6f7f5;color:#172720}.kern-layout-slot small{font-size:.75em}.kern-layout-slot label{display:grid;gap:.25rem}.kern-layout-slot select{max-width:100%}[data-kern-protected]{pointer-events:none;user-select:none}`}] }>
             {context.sections?.header_html}
-            <main className="kern-content" onKeyDownCapture={onHistoryKey} onPasteCapture={onPaste}>
+            <main className="kern-content" onKeyDownCapture={onHistoryKey} onPasteCapture={onPaste} onDropCapture={rejectExternalDrop}>
               {context.sections?.before_html}
               <BlockList />
               {context.sections?.after_html}
             </main>
             {context.sections?.footer_html}
           </BlockCanvas>
+          <ManagedImageContentControls/>
         </BlockEditorProvider>
         </LayoutContractContext.Provider>
+        </ManagedMediaContext.Provider>
       </SlotFillProvider>
     </div>
   );

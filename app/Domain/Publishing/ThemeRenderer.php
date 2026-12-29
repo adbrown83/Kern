@@ -77,6 +77,8 @@ final class ThemeRenderer
      */
     private function tokens(string $body,array $media): array
     {
+        // B2a uploads are authorized for ordinary bodies only, never layout/part overrides.
+        $media=array_filter($media,fn($record,$path)=>!is_string($path)||!str_starts_with($path,'/media/'),ARRAY_FILTER_USE_BOTH);
         if (strlen($body)>131072||!preg_match('//u',$body)||preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/',$body)) $this->fail('Invalid layout document.');
         if (preg_match_all('~<!--[ \t\r\n]+wp:~',$body)>128) $this->fail('Aggregate layout block count exceeds limit.');
         $pieces=preg_split('~(<!--\s+wp:kern/[^>]*?-->)~s',$body,-1,PREG_SPLIT_DELIM_CAPTURE);

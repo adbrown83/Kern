@@ -7,6 +7,7 @@ use App\Http\Controllers\KernLayoutController;
 use App\Http\Controllers\KernSitePublicationController;
 use App\Http\Controllers\KernPublicationController;
 use App\Http\Controllers\KernSessionController;
+use App\Http\Controllers\KernMediaController;
 use App\Http\Middleware\NoStore;
 use Illuminate\Support\Facades\Route;
 
@@ -16,6 +17,18 @@ Route::middleware(NoStore::class)->group(function (): void {
     Route::middleware('auth')->group(function (): void {
         Route::post('/logout', [KernSessionController::class, 'logout'])->name('logout');
         Route::get('/admin', fn () => view('kern.admin'))->name('kern.admin');
+        Route::get('/admin/media',function () {
+            \Illuminate\Support\Facades\Gate::authorize('kern.view-media');
+            return view('kern.admin',['mediaDirectory'=>true]);
+        });
+        Route::prefix('/api/v1/media')->group(function ():void {
+            Route::get('/',[KernMediaController::class,'index']);
+            Route::post('/',[KernMediaController::class,'upload'])->middleware('throttle:12,1');
+            Route::get('/{id}',[KernMediaController::class,'show'])->where('id','[1-9][0-9]{0,15}');
+            Route::post('/{id}/retire',[KernMediaController::class,'retire'])->where('id','[1-9][0-9]{0,15}');
+        });
+        Route::get('/media/{original}/{sha}.{extension}',[KernMediaController::class,'image'])
+            ->where(['original'=>'[a-f0-9]{64}','sha'=>'[a-f0-9]{64}','extension'=>'png|jpg|webp']);
         Route::get('/admin/layouts', function () {
             \Illuminate\Support\Facades\Gate::authorize('kern.view-layouts');
             return view('kern.admin',['layoutDirectory'=>true]);
