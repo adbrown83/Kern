@@ -53,7 +53,11 @@ const ck=(message,ok)=>{assert(ok,message);count++;console.log('PASS '+message);
       return [el?.tagName,el?.getAttribute('role'),el?.getAttribute('aria-label'),el?.textContent?.trim()?.slice(0,80)].filter(Boolean).join(' ');
     });
   }
-  async function focused(loc){return loc.evaluate(el=>el===el.ownerDocument.activeElement||el.contains(el.ownerDocument.activeElement)).catch(()=>false);}
+  async function focused(loc){return loc.evaluate(el=>{
+    let active=el.ownerDocument.activeElement;const descendant=active?.getAttribute('aria-activedescendant');
+    if(descendant)active=el.ownerDocument.getElementById(descendant)||active;
+    return !!active&&(el===active||el.contains(active)||(active.matches('button,input,[role="button"],[role="menuitem"],[role="option"]')&&active.contains(el)));
+  }).catch(()=>false);}
   function shellFits(){
     return page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1&&document.body.scrollWidth<=innerWidth+1);
   }
@@ -111,7 +115,7 @@ const ck=(message,ok)=>{assert(ok,message);count++;console.log('PASS '+message);
     await page.goto(editorURL);const im=await selectImage();
     ck('390px actual Studio shell and selected native Image fit viewport',await shellFits());
     const aspect=await label('Aspect ratio');await chooseSquare(aspect);
-    await page.waitForFunction(()=>{const im=document.querySelector('iframe[name=editor-canvas]')?.contentDocument?.querySelector('[data-type="core/image"] img');return !!im&&getComputedStyle(im).aspectRatio.replace(/\s+/g,'')==='1/1';});
+    await page.waitForFunction(()=>{const im=document.querySelector('iframe[name=editor-canvas]')?.contentDocument?.querySelector('[data-type="core/image"] img');return !!im&&im.ownerDocument.defaultView.getComputedStyle(im).aspectRatio.replace(/\s+/g,'')==='1/1';});
     ck('native aspect ratio changed by keyboard',true);
     const cover=await role('radio','Cover'),contain=await role('radio','Contain');
     await tabTo(cover,'Cover scale');await page.keyboard.press('ArrowRight');
@@ -141,11 +145,18 @@ const ck=(message,ok)=>{assert(ok,message);count++;console.log('PASS '+message);
     // cancels without mutation and must return focus (not body or hidden modal).
     await selectImage();const replace=await role('button','Replace');await toolbarTo(replace,'Replace');await page.keyboard.press('Enter');
     const library=page.getByText('Open Media Library',{exact:true});await library.waitFor({timeout:15000});
-    await tabTo(library,'Open Media Library',30);await page.keyboard.press('Enter');
+    // Native Replace menu uses roving arrow focus; no pointer or forced focus.
+    for(let i=0;i<12&&!(await focused(library));i++)await page.keyboard.press('ArrowDown');
+    if(!(await focused(library)))await tabTo(library,'Open Media Library',30);
+    await inView(library,'Open Media Library');await page.keyboard.press('Enter');
     const dialog=page.getByRole('dialog',{name:'Choose an image',exact:true});await dialog.waitFor();
     ck('320px actual picker focuses Search',await dialog.getByLabel('Search media',{exact:true}).evaluate(el=>el===document.activeElement));
     await shot('image-picker-320');await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});
-    await page.waitForFunction(()=>document.activeElement!==document.body&&document.activeElement?.isConnected);
+    await page.waitForFunction(()=>{
+      const active=document.activeElement;if(!active||active===document.body||!active.isConnected)return false;
+      if(active.tagName==='IFRAME')return !!active.contentDocument?.activeElement&&active.contentDocument.activeElement!==active.contentDocument.body;
+      return !!active.closest('.kern-editor,[role="toolbar"],.block-editor-block-toolbar,.components-popover')||active.getAttribute('aria-label')==='Replace'||active.textContent?.trim()==='Replace';
+    });
     ck('cancelled native picker returns focus and leaves saved revision unchanged',await shellFits()&&(await get('/api/v1/content/'+record.id)).draft.id===saved.draft.id);
     ck('no nonlocal requests, browser errors or invalid native blocks',external.length===0&&errors.length===0&&invalid.length===0);
     console.log('Frame actual mobile native Image UX '+count+'/0. Guard owns separate public/preview geometry, permissions and publication.');
