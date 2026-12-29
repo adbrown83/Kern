@@ -50,7 +50,7 @@ export function matchesSelection(actual:Selection[],expected:Selection[]){
   return expected.every(x=>byId.get(x.id)===x.revision_id);
 }
 export function normalizeSiteOutcome(v:unknown,request:SiteRequest):SiteOutcome|null{
-  if(!isSiteReceipt(v)||v.request_id!==request.request_id||!matchesSelection(v.selection,request.selection)||!sameArchive(v.archive_ids,request.archive_ids)||!sameLayouts(v.layout_selection??[],request.layout_selection??[]))return null;
+  if(!isSiteReceipt(v)||v.request_id!==request.request_id||(v.requested_theme_version??null)!==(request.theme_version??null)||!matchesSelection(v.selection,request.selection)||!sameArchive(v.archive_ids,request.archive_ids)||!sameLayouts(v.layout_selection??[],request.layout_selection??[]))return null;
   if(v.status==='pending')return {kind:'pending',receipt:v};
   if(v.status==='failed')return {kind:typeof v.error_reason==='string'&&/stale|supersed|newer/i.test(v.error_reason)?'stale':'failed',receipt:v};
   if(!v.release_id||v.release_id!==v.active_release_id||
