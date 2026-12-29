@@ -45,7 +45,13 @@ function KernMediaUpload(props:PickerProps){
 // Public filter types are erased by Gutenberg withFilters; preserve native
 // picker/upload/replace props while removing unsupported URL entry controls.
 function noRemoteURL(Original:ComponentType<Record<string,unknown>>){
-  return function KernManagedMediaOnly(props:Record<string,unknown>){return <Original {...props} onSelectURL={undefined}/>};
+  return function KernManagedMediaOnly(props:Record<string,unknown>){
+    // Native MediaReplaceFlow forwards documented Popover props. Shift at the
+    // viewport edge rather than resize in place: at 320px the stock menu was
+    // clipped on the left, including its focused media-library item.
+    const popover=props.popoverProps&&typeof props.popoverProps==='object'?props.popoverProps:{};
+    return <Original {...props} onSelectURL={undefined} popoverProps={{...popover,shift:true,resize:false}}/>;
+  };
 }
 function managedPlaceholder(Original:ComponentType<Record<string,unknown>>){
   // Stock MediaPlaceholder still renders its DropZone when media buttons
