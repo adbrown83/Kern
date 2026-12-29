@@ -24,18 +24,21 @@ let checks=0;const ck=(label,ok)=>{assert(ok,label);checks++;console.log('PASS '
  async function shot(name){if(shots)await p.screenshot({path:path.join(shots,name+'.png')});}
  async function api(route,data,multipart=false){const options={headers:{accept:'application/json'},maxRedirects:0};if(data){options.headers['x-csrf-token']=await p.locator('meta[name=csrf-token]').getAttribute('content');options[multipart?'multipart':'data']=data;}const r=data?await ctx.request.post(admin+route,options):await ctx.request.get(admin+route,options);assert.equal(r.status(),data?201:200,route);return r.json();}
  async function fit(){return p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1&&document.body.scrollWidth<=innerWidth+1);}
- async function inView(loc,name){await loc.scrollIntoViewIfNeeded();const v=p.viewportSize();
+ async function inView(loc,name){const v=p.viewportSize();
  // Native floating popovers animate/reflow briefly after open or search.
  // Require two consecutive actual in-viewport measurements at a stable
  // position before action, or fail with the final exact diagnostics.
  let b=null,shell=false,ok=false,previous=null;
  const deadline=Date.now()+3000;
- while(Date.now()<deadline){b=await loc.boundingBox();shell=await fit();
+ while(Date.now()<deadline){
+   try{await loc.scrollIntoViewIfNeeded({timeout:Math.min(500,Math.max(1,deadline-Date.now()))});b=await loc.boundingBox({timeout:500});}
+   catch(e){if(!/not attached|detached|Timeout/i.test(String(e)))throw e;b=null;previous=null;await p.waitForTimeout(50);continue;}
+   shell=await fit();
    const fits=!!b&&b.width>0&&b.height>0&&b.x>=-2&&b.x+b.width<=v.width+2&&b.y<v.height&&b.y+b.height>0&&shell;
    if(fits&&previous&&['x','y','width','height'].every(k=>Math.abs(previous[k]-b[k])<=.5)){ok=true;break;}
    previous=fits?b:null;await p.waitForTimeout(50);
  }
- if(!ok){console.log('Native UI geometry diagnostic '+name+' '+JSON.stringify({box:b,viewport:v,shell,dom:await loc.evaluate(e=>({tag:e.tagName,role:e.getAttribute('role'),className:e.className,overflow:[document.documentElement.scrollWidth,document.body.scrollWidth,innerWidth],rect:e.getBoundingClientRect().toJSON()})),overflowSources:await p.evaluate(()=>[...document.querySelectorAll('body *')].map(e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return {tag:e.tagName,role:e.getAttribute('role'),aria:e.getAttribute('aria-label'),cls:typeof e.className==='string'?e.className:'',left:r.left,right:r.right,width:r.width,top:r.top,bottom:r.bottom,position:s.position,overflow:s.overflow,widthCss:s.width,maxWidth:s.maxWidth,visible:s.visibility==='visible'&&s.display!=='none'&&r.width>0&&r.height>0};}).filter(x=>x.visible&&x.right>innerWidth+1&&x.top<innerHeight&&x.bottom>0).sort((a,b)=>b.right-a.right).slice(0,20))}));await shot('failed-'+name.toLowerCase().replace(/[^a-z0-9]+/g,'-'));}
+ if(!ok){console.log('Native UI geometry diagnostic '+name+' '+JSON.stringify({box:b,viewport:v,shell,dom:await loc.evaluate(e=>({tag:e.tagName,role:e.getAttribute('role'),className:e.className,overflow:[document.documentElement.scrollWidth,document.body.scrollWidth,innerWidth],rect:e.getBoundingClientRect().toJSON()}),undefined,{timeout:500}).catch(()=>null),overflowSources:await p.evaluate(()=>[...document.querySelectorAll('body *')].map(e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return {tag:e.tagName,role:e.getAttribute('role'),aria:e.getAttribute('aria-label'),cls:typeof e.className==='string'?e.className:'',left:r.left,right:r.right,width:r.width,top:r.top,bottom:r.bottom,position:s.position,overflow:s.overflow,widthCss:s.width,maxWidth:s.maxWidth,visible:s.visibility==='visible'&&s.display!=='none'&&r.width>0&&r.height>0};}).filter(x=>x.visible&&x.right>innerWidth+1&&x.top<innerHeight&&x.bottom>0).sort((a,b)=>b.right-a.right).slice(0,20))}));await shot('failed-'+name.toLowerCase().replace(/[^a-z0-9]+/g,'-'));}
  ck(name+' visible and fits '+v.width+'px',ok);}
  async function activate(loc,name){await inView(loc,name);await loc.focus();await p.keyboard.press('Enter');}
  async function assertTabFocus(tab,label){
@@ -89,8 +92,9 @@ let checks=0;const ck=(label,ok)=>{assert(ok,label);checks++;console.log('PASS '
   await p.setViewportSize({width:320,height:844});await p.goto(admin+'/admin/content/'+id);const nativeImage=frame().locator('[data-type="core/image"]').first(),h=frame().locator('h2[contenteditable=true]');await nativeImage.locator('img').waitFor();ck('compact fresh editing rail collapsed',await addButton('Editing tools').getAttribute('aria-expanded')==='false'&&!(await rail().isVisible()));await inView(addButton('Editing tools'),'Compact editing tools toggle');await inView(addButton('Show Site Context'),'Compact context toggle');
   ck('fresh compact reopen default focus mode and exact persisted native heading/image',await protectedParts().count()===0&&await h.innerText()==='Native visible heading'&&await nativeImage.locator('img').getAttribute('src')===asset.src);
   await openRail('Outline');await outline().waitFor();const imageId=await nativeImage.getAttribute('data-block');await selectOutline(imageId);await closeRail();ck('closing compact rail preserves exact native selected image',await selectedBlock(imageId));
-  await activate(addButton('Block tools'),'Compact Block tools');
+  await p.keyboard.press('Alt+F10');
   const toolbar=p.getByRole('toolbar',{name:'Block tools',exact:true});await toolbar.waitFor();
+  await toolbar.locator(':focus').waitFor();ck('native toolbar keyboard shortcut reaches selected block tools',await toolbar.locator(':focus').count()===1);
   const options=toolbar.getByRole('button',{name:'Options',exact:true});await options.waitFor();
   for(let i=0;i<30&&!(await options.evaluate(el=>el===el.ownerDocument.activeElement));i++)await p.keyboard.press('ArrowRight');
   ck('compact native toolbar keyboard arrows reach last Options control',await options.evaluate(el=>el===el.ownerDocument.activeElement));
@@ -99,7 +103,7 @@ let checks=0;const ck=(label,ok)=>{assert(ok,label);checks++;console.log('PASS '
     return !!b&&r.left>=b.left-2&&r.right<=b.right+2&&r.left>=-2&&r.right<=innerWidth+2;
   })&&await fit());
   await shot('compact-toolbar-scroll');
-  await activate(addButton('Image settings'),'Compact Image settings');const settings=p.locator('#kern-image-settings');await settings.waitFor();await p.waitForFunction(()=>document.activeElement?.id==='kern-image-settings');
+  await ensureInspector('Block');const settings=p.locator('#kern-image-settings');await settings.waitFor();
   await inView(settings,'Actual Image settings region');ck('compact actual Block inspector tab contains selected Image settings',await inspectorTab('Block').getAttribute('aria-selected')==='true'&&await inspector().locator('#kern-image-settings').count()===1&&!await rail().isVisible());await shot('image-settings-320');
   ck('compact native settings reachable without whole-page overflow',await fit());
  }
@@ -168,6 +172,7 @@ let checks=0;const ck=(label,ok)=>{assert(ok,label);checks++;console.log('PASS '
   ck('default focus mode hides all protected context but body is editable',await protectedParts().count()===0&&await frame().locator('main.kern-content p[contenteditable=true]').first().isVisible());
   const bodyStyle=()=>frame().locator('main.kern-content').evaluate(e=>{const s=e.ownerDocument.defaultView.getComputedStyle(e);return [s.width,s.fontFamily,s.color,s.paddingLeft,s.paddingRight];});
   const focusStyle=await bodyStyle();
+  ck('context toggle in top editor actions only; duplicate center controls absent',await p.locator('#kern-content-context-toggle').getByRole('button',{name:'Show Site Context',exact:true}).count()===1&&await p.getByRole('button',{name:'Block tools',exact:true}).count()===0&&await p.getByRole('button',{name:'Image settings',exact:true}).count()===0);
   await shot('focus-empty-1440');
   await activate(addButton('Show Site Context'),'Show Site Context');await frame().locator('[data-kern-protected=header_html]').waitFor();await frame().locator('[data-kern-protected=footer_html]').waitFor();
   ck('explicit full site context preserves exact content styling',JSON.stringify(await bodyStyle())===JSON.stringify(focusStyle));
@@ -178,6 +183,8 @@ let checks=0;const ck=(label,ok)=>{assert(ok,label);checks++;console.log('PASS '
   ck('desktop native Library stays docked after insertion',await rail().isVisible()&&await addButton('Editing tools').getAttribute('aria-expanded')==='true');
   const h=frame().locator('h2[contenteditable=true]');await h.waitFor();await h.click();await p.keyboard.type('Native visible heading');
   const headingId=await h.getAttribute('data-block')||await h.evaluate(e=>e.closest('[data-block]').getAttribute('data-block'));assert(headingId);
+  await activate(addButton('Show Site Context'),'Show dirty site context');await frame().locator('[data-kern-protected=header_html]').waitFor();await activate(addButton('Hide Site Context'),'Hide dirty site context');await frame().locator('[data-kern-protected=header_html]').waitFor({state:'detached'});
+  ck('top view switch preserves same dirty heading and unchanged saved body',await h.innerText()==='Native visible heading'&&await h.evaluate(e=>e.closest('[data-block]').getAttribute('data-block'))===headingId&&await addButton('Save draft').isEnabled()&&(await api('/api/v1/content/'+id)).draft.id===before.draft.id);
   await closeRail();ck('collapsing rail retains dirty native content and exact block instance',await h.innerText()==='Native visible heading'&&await h.evaluate(e=>e.closest('[data-block]').getAttribute('data-block'))===headingId&&await addButton('Save draft').isEnabled()&&(await api('/api/v1/content/'+id)).draft.id===before.draft.id);
   // The sole breadcrumb must retain the browser's actual dirty-navigation
   // protection, not silently discard the native working block.

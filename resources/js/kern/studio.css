@@ -340,3 +340,7 @@ body:has(> #kern-app .kern-studio){margin:0;}
 .users-dialog{max-height:calc(100dvh - 1.25rem);overflow:auto}
 .users-dialog .studio-dialog-actions{align-items:center}
 @media(max-width:390px){.users-dialog{max-width:calc(100vw - 1rem)}.users-dialog .studio-dialog-body,.users-dialog header,.users-dialog .studio-dialog-actions{padding:.9rem}}
+
+/* The verified site context switch belongs with the typed editor view actions. */
+.studio-editor-actions .studio-context-toggle:empty{display:none}
+@media(max-width:900px){.studio-editor-actions .studio-context-toggle>button{padding:.45rem .55rem;font-size:.8125rem}}

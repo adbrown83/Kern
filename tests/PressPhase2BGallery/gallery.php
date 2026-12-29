@@ -43,6 +43,9 @@ $crop=fixture($fixtures,'cropPosition');$h=$blocks->render($crop,$map);
 check(str_contains($h,'object-fit:contain;object-position:75% 25%;width:320px;height:auto')&&str_contains($h,'Different <em>context</em>.'),'existing safe child explicit Image geometry/caption preserved');
 foreach(['defaultStock','grid','random','dynamic'] as $name) reject(fn()=>$blocks->mediaReferences(fixture($fixtures,$name)),'actual unsupported native Gallery '.$name);
 $base=fixture($fixtures,'defaultTwo');$one=fixture($fixtures,'explicitFlex');
+$missingAlt=str_replace('alt="A simple yellow kernel illustration"','alt=""',$base);
+$missingHtml=$blocks->render($missingAlt,$map);
+check($blocks->mediaReferences($missingAlt)===$blocks->mediaReferences($base)&&str_contains($missingHtml,'alt="" class="wp-image-42" width=')&&!str_contains($missingHtml,'alt="" class="wp-image-42" role='),'Gallery preserves a missing contextual alt occurrence without inferred decoration');
 $extractChild=function(string $doc):string {preg_match('~<!-- wp:image .*?<!-- /wp:image -->~s',$doc,$m);return $m[0];};
 $child=$extractChild($one);
 $oversized='<!-- wp:gallery {"columns":2,"linkTo":"none","sizeSlug":"full"} -->'."\n".'<figure class="wp-block-gallery has-nested-images columns-2 is-cropped">'.implode("\n\n",array_fill(0,13,$child)).'</figure>'."\n<!-- /wp:gallery -->";
@@ -62,6 +65,8 @@ $negative=[
  'overlay caption preference'=>str_replace('"captionPosition":"outside"','"captionPosition":"overlay"',$repeat),
  'unexpected layout property'=>str_replace('"type":"flex"','"type":"flex","orientation":"vertical"',$one),
  'legacy fixture image'=>str_replace($smallPath,MediaAssetPolicy::LEGACY,$one),
+ 'Gallery child whitespace-only alt'=>str_replace('alt=""','alt="   "',$missingAlt),
+ 'Gallery child missing canonical alt attribute'=>str_replace(' alt=""','',$missingAlt),
  'companion primary'=>str_replace($widePath,$rows[0]['path'],$base),
  'wrong child image ID class'=>str_replace('wp-image-42','wp-image-43',$one),
  'duplicate same asset conflicting ID'=>str_replace('"id":42,"aspectRatio"','"id":43,"aspectRatio"',str_replace('class="wp-image-42" style="aspect-ratio:1','class="wp-image-43" style="aspect-ratio:1',$repeat)),
@@ -84,6 +89,9 @@ $styles=BlockStyles::forBodies([$repeat]);$cssRecord=$styles['gallery'];
 check($cssRecord['sha256']===hash('sha256',$cssRecord['bytes'])&&$cssRecord['path']==='/assets/kern-gallery-'.$cssRecord['sha256'].'.css','exact versioned separate developer core stylesheet');
 $snapshot=['schema_version'=>3,'origin'=>'https://kern.example.test','site_title'=>'Gallery sample','items'=>[item('Home','/',$repeat),item('Fallback','/404',textBody('Not found'))],'navigation'=>[],'redirects'=>[],'theme'=>$th,'media'=>$map,'block_styles'=>$styles];
 $planner=new SiteReleasePlanner($blocks);$plan=$planner->build($snapshot,$map,$css);
+$missingSnapshot=$snapshot;$missingSnapshot['items'][0]['body']=$missingAlt;
+$missingPlan=$planner->build($missingSnapshot,$map,$css);
+check($planner->preview($missingSnapshot,'/',$map,$css)===$missingPlan['artifacts']['index.html']&&str_contains($missingPlan['artifacts']['index.html'],'alt="" class="wp-image-42" width='),'missing Gallery child alt allowed in exact preview and public output');
 $cssPath=BlockRenderer::stylesheetPath($css);
 check(strpos($plan['artifacts']['index.html'],$cssRecord['path'])<strpos($plan['artifacts']['index.html'],$cssPath)&&!str_contains($plan['artifacts']['404.html'],$cssRecord['path']),'separate Gallery stylesheet link before theme only on selected Gallery page');
 check($plan['artifacts'][ltrim($cssRecord['path'],'/')] === $cssRecord['bytes']&&$plan['block_styles']===BlockStyles::metadata($styles),'frozen stylesheet byte artifact and metadata exact');

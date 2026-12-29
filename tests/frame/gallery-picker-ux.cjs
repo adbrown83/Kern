@@ -88,9 +88,8 @@ const ck=(name,result)=>{assert(result,name);checks++;console.log('PASS '+name);
     await activate(page.getByRole('button',{name:'Close editing tools',exact:true}),'Close editing drawer');await tree.waitFor({state:'hidden'});
     assert(await selected(gallery()),'Closing Outline preserves exact selected Gallery');
     async function openAdd(){
-      const tools=page.getByRole('button',{name:'Block tools',exact:true});
-      await activate(tools,'Compact Gallery Block tools');
-      const toolbar=page.getByRole('toolbar',{name:'Block tools',exact:true});await toolbar.waitFor();
+      await page.keyboard.press('Alt+F10');
+      const toolbar=page.getByRole('toolbar',{name:'Block tools',exact:true});await toolbar.waitFor();await toolbar.locator(':focus').waitFor();
       const add=toolbar.getByRole('button',{name:/^Add(?: image| images)?$/i});await add.waitFor();
       for(let i=0;i<30&&!(await focused(add));i++)await page.keyboard.press('ArrowRight');
       assert(await focused(add),'Keyboard native toolbar arrows must reach actual selected Gallery Add');

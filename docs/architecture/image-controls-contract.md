@@ -1,6 +1,6 @@
 # Managed Image controls: second bounded media gate (bounded integrated scope)
 
-The first B2a milestone established an installation-local immutable approved raster library, native Image insertion/upload/replacement, meaningful per-use alt or explicit decorative semantics, private preview, selected static renditions and exact rollback. This next increment extends **only core/image** authoring and rendering; the published media registry and immutable underlying bytes remain unchanged.
+The first B2a milestone established an installation-local immutable approved raster library, native Image insertion/upload/replacement, meaningful per-use alt or explicit decorative semantics, private preview, selected static renditions and exact rollback. The subsequent warning-only correction permits an exactly empty ordinary contextual alt with editor/selected-review guidance, without inferring decoration; malformed alt remains invalid. This Image presentation increment extends **only core/image** authoring and rendering; the published media registry and immutable underlying bytes remain unchanged.
 
 ## Contract and storage boundary
 

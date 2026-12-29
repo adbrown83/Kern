@@ -107,8 +107,9 @@ const ck=(message,ok)=>{assert(ok,message);count++;console.log('PASS '+message);
   }
   async function selectImage(openSettings=true){const im=actualImage();await im.waitFor({timeout:30000});await im.click();if(!openSettings)return im;
     // The real selected Image controls now live in the right Block pane.
-    const settings=page.getByRole('button',{name:'Image settings',exact:true});await settings.waitFor();await settings.click();
+    const settings=page.getByRole('button',{name:'Inspector',exact:true});await settings.waitFor();if(await settings.getAttribute('aria-expanded')==='false')await settings.click();
     await page.getByRole('tab',{name:'Block',exact:true}).waitFor();
+    if(await page.getByRole('tab',{name:'Block',exact:true}).getAttribute('aria-selected')!=='true')await page.getByRole('tab',{name:'Block',exact:true}).click();
     assert.equal(await page.getByRole('tab',{name:'Block',exact:true}).getAttribute('aria-selected'),'true');return im;}
   try{
     await page.goto(admin+'/login');await page.getByLabel('Email',{exact:true}).fill('editor@kern.test');await page.getByLabel('Password',{exact:true}).fill(E.GUARD_EDITOR_PASSWORD);await page.getByRole('button',{name:'Sign in',exact:true}).click();await page.waitForURL(u=>u.pathname!='/login');
@@ -130,7 +131,7 @@ const ck=(message,ok)=>{assert(ok,message);count++;console.log('PASS '+message);
     await editNumber(await label('Focal point left position'),'Focal point left position',25);
     await editNumber(await label('Focal point top position'),'Focal point top position',75);
     ck('390px actual keyboard dimensions and two-axis focal settings reached',await shellFits());await shot('image-controls-390');
-    await selectImage(false);await page.getByRole('button',{name:'Block tools',exact:true}).click();const captionButton=await role('button','Add caption');await toolbarTo(captionButton,'Add caption');await page.keyboard.press('Enter');
+    await selectImage(false);await page.keyboard.press('Alt+F10');await page.getByRole('toolbar',{name:'Block tools',exact:true}).locator(':focus').waitFor();const captionButton=await role('button','Add caption');await toolbarTo(captionButton,'Add caption');await page.keyboard.press('Enter');
     const caption=frame().locator('[data-type="core/image"] figcaption[contenteditable="true"]').first();await caption.waitFor({timeout:15000});
     await tabTo(caption,'Native caption');await page.keyboard.type('Frame mobile caption');
     ck('native caption typed using keyboard',await caption.innerText()==='Frame mobile caption');
@@ -147,7 +148,7 @@ const ck=(message,ok)=>{assert(ok,message);count++;console.log('PASS '+message);
     await shot('image-controls-320');
     // The stock Replace toolbar leads to the same site-scoped picker. Escape
     // cancels without mutation and must return focus (not body or hidden modal).
-    await selectImage(false);await page.getByRole('button',{name:'Block tools',exact:true}).click();const replace=await role('button','Replace');await toolbarTo(replace,'Replace');await page.keyboard.press('Enter');
+    await selectImage(false);await page.keyboard.press('Alt+F10');await page.getByRole('toolbar',{name:'Block tools',exact:true}).locator(':focus').waitFor();const replace=await role('button','Replace');await toolbarTo(replace,'Replace');await page.keyboard.press('Enter');
     const library=page.getByText('Open Media Library',{exact:true});await library.waitFor({timeout:15000});
     // Native Replace menu uses roving arrow focus; no pointer or forced focus.
     for(let i=0;i<12&&!(await focused(library));i++)await page.keyboard.press('ArrowDown');

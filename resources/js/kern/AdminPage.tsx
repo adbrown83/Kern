@@ -11,13 +11,14 @@ import {StudioShell,StudioIcon,ReviewDialog} from './StudioShell';
 import type {ContextReceipt,SiteEditorContext,SiteTheme} from './layouts';
 import {isContentRecord,extractFieldErrors,listHref,validateFields} from './content';
 import type {ContentTypeDescriptor,FieldErrors} from './content';
+import {savedMissingManagedImageAltCount} from './fixture';
 
 type FixtureEditorProps = {
   initialMarkup:string;
   onPersistentMarkupChange:(markup:string)=>void;
   onReady:()=>void;
   onInvalidBlocks:(invalid:boolean)=>void;
-  readOnly:boolean;siteContext?:SiteEditorContext;onContextValidity?:(valid:boolean)=>void;enableManagedMedia?:boolean;expectsGalleryStyle?:boolean;editorRailTarget?:HTMLElement|null;editorInspectorTarget?:HTMLElement|null;onEditorRailInsert?:()=>void;onEditorRailClose?:()=>void;onEditorInspectorOpen?:()=>void;onEditorSelectionChange?:(id:string|null)=>void;
+  readOnly:boolean;siteContext?:SiteEditorContext;onContextValidity?:(valid:boolean)=>void;enableManagedMedia?:boolean;expectsGalleryStyle?:boolean;editorRailTarget?:HTMLElement|null;editorInspectorTarget?:HTMLElement|null;editorContextToggleTarget?:HTMLElement|null;onEditorRailInsert?:()=>void;onEditorRailClose?:()=>void;onEditorInspectorOpen?:()=>void;onEditorSelectionChange?:(id:string|null)=>void;
 };
 type Props = {
   initialPage:PageRecord;
@@ -80,6 +81,7 @@ export function AdminPage(props:Props) {
   const [editorRailOpen,setEditorRailOpen]=useState(()=>window.matchMedia('(min-width: 901px)').matches);
   const [editorRailTarget,setEditorRailTarget]=useState<HTMLDivElement|null>(null);
   const [editorInspectorTarget,setEditorInspectorTarget]=useState<HTMLDivElement|null>(null);
+  const [editorContextToggleTarget,setEditorContextToggleTarget]=useState<HTMLDivElement|null>(null);
   const inspectorToggle=useRef<HTMLButtonElement>(null),railToggle=useRef<HTMLButtonElement>(null);
   const detailsTab=useRef<HTMLButtonElement>(null),blockTab=useRef<HTMLButtonElement>(null);
   const showRail=useCallback((open:boolean)=>{
@@ -248,6 +250,7 @@ export function AdminPage(props:Props) {
       <p className="kern-field-hint">Resume uses original request <code>{s.publication.token}</code> with revision <code>{s.publication.revisionId}</code>, not newer drafts.</p></>}
     {(s.save.kind==='conflict'||s.publication.kind==='stale')&&<button type="button" onClick={reloadDraft} disabled={publicationBusy||s.save.kind==='saving'}>Reload saved draft</button>}
   </div>;
+  const missingSavedAlt=reviewOpen?savedMissingManagedImageAltCount(s.page.draft.body):0;
   const previewUrl=props.previewHref(s.page.id,s.page.draft.id)+(context?'?theme_version='+encodeURIComponent(context.theme_version):'');
   const bodyEditor=<section aria-label="Page content" className="studio-canvas-frame">
     <FixtureEditor key={s.page.id} initialMarkup={initialMarkup.current}
@@ -255,6 +258,7 @@ export function AdminPage(props:Props) {
       readOnly={!editable} siteContext={context?.context} onContextValidity={setContextVerified} enableManagedMedia={!!props.contentType} expectsGalleryStyle={/<!-- wp:gallery(?:\s|-->)/.test(s.page.draft.body)}
       editorRailTarget={props.contentType&&props.contentTypes?editorRailTarget:undefined}
       editorInspectorTarget={props.contentType&&props.contentTypes?editorInspectorTarget:undefined}
+      editorContextToggleTarget={props.contentType&&props.contentTypes?editorContextToggleTarget:undefined}
       onEditorRailInsert={closeRailAfterInsert} onEditorRailClose={closeRail}
       onEditorInspectorOpen={openBlockInspector} onEditorSelectionChange={onEditorSelection}/>
   </section>;
@@ -273,6 +277,7 @@ export function AdminPage(props:Props) {
         <div className="studio-editor-actions" aria-label="Editor actions">
           {editable&&<button ref={railToggle} type="button" className="studio-button studio-secondary" aria-expanded={editorRailOpen} aria-controls="studio-editor-rail" onClick={()=>showRail(!editorRailOpen)}><StudioIcon name="menu"/>Editing tools</button>}
           <button className="studio-button studio-secondary" type="button" ref={inspectorToggle} aria-expanded={inspectorOpen} aria-controls="studio-inspector" onClick={()=>showInspector(!inspectorOpen)}><StudioIcon name="details"/>Inspector</button>
+          <div id="kern-content-context-toggle" className="studio-context-toggle" ref={setEditorContextToggleTarget}/>
           {allowPreview?<a className="studio-button" href={previewUrl} target="_blank" rel="noopener noreferrer">
             <StudioIcon name="external" size={15}/>Preview <span className="kern-sr-only">(opens saved revision in a new tab)</span></a>:<button className="studio-button" type="button" disabled title="Save draft before previewing.">Preview</button>}
           <button type="button" className="studio-button" onClick={save} disabled={!allowSave} aria-busy={s.save.kind==='saving'}>Save draft</button>
@@ -326,6 +331,7 @@ export function AdminPage(props:Props) {
         <p>Publish the exact saved revision below. Other unpublished drafts and layout overrides will not be selected.</p>
         <ul className="studio-review-list"><li><strong>{s.page.title}</strong><small>{s.page.path} · revision {s.page.draft.id}</small></li></ul>
         {context&&<p className="studio-status-text">Saved layout {context.template_id} · theme {context.theme_version}</p>}
+        {missingSavedAlt>0&&<p className="studio-status-text" role="status">Accessibility warning: {missingSavedAlt} {missingSavedAlt===1?'image lacks':'images lack'} alternative text and {missingSavedAlt===1?'is':'are'} not marked decorative. Publication can proceed.</p>}
       </ReviewDialog>}
     </StudioShell>;
   }

@@ -1,5 +1,5 @@
 import {installManagedImageAdapters} from './managedImageEditor';
-import {isManagedImagePath,validImageAlt,validImageCaption,validImagePresentation,imagePresentationKeys} from './imageContract';
+import {isManagedImagePath,validImageAlt,missingManagedImageAlt,validImageCaption,validImagePresentation,imagePresentationKeys} from './imageContract';
 import {validGalleryAttributes,MAX_GALLERY_IMAGES} from './galleryContract';
 import { registerLayoutBlocks, permittedLayoutBlocks, type LayoutContract } from './layoutBlocks';
 import { createBlock, parse, serialize, setDefaultBlockName, setGroupingBlockName, setUnregisteredTypeHandlerName, unregisterBlockVariation } from '@wordpress/blocks';
@@ -161,6 +161,11 @@ function blockIssue(block: Block, parent: string|undefined, contract:LayoutContr
     case 'core/heading':
       supported=only(a,['content','level']) && Number.isInteger(a.level??2) && Number(a.level??2)>=1 && Number(a.level??2)<=6 && inline(a.content) && leaf(); break;
     case 'core/image':
+      if(contract.managedMedia===true&&contract.mode==='content'){
+        if(a.url===undefined||a.url==='')return 'Choose an image from the Media Library or upload an approved image.';
+        if(isManagedImagePath(a.url)&&(!Number.isSafeInteger(a.id)||Number(a.id)<=0))return 'Choose or replace this image with an approved Media Library asset.';
+        if(isManagedImagePath(a.url)&&!validImageAlt(a.alt,a.isDecorative===true))return a.isDecorative===true?'A decorative image must have empty alternative text.':'Alternative text must be a valid description or empty. Clear invalid whitespace or characters, or mark the image decorative if appropriate.';
+      }
       supported=only(a,['url','alt','caption','sizeSlug','linkDestination','id','isDecorative',...imagePresentationKeys]) &&
         ((a.url===fixtureImage&&asHtml(a.caption)===''&&imagePresentationKeys.every(key=>a[key]===undefined)&&typeof a.alt==='string'&&(a.isDecorative!==true||a.alt==='')&&(a.id===undefined||(Number.isSafeInteger(a.id)&&Number(a.id)>0)))||
          (contract.managedMedia===true&&contract.mode==='content'&&isManagedImagePath(a.url)&&Number.isSafeInteger(a.id)&&Number(a.id)>0&&validImageAlt(a.alt,a.isDecorative===true)&&validImageCaption(a.caption,a.isDecorative===true)&&validImagePresentation(a))) && (a.sizeSlug===undefined||a.sizeSlug==='full') &&
@@ -200,6 +205,11 @@ function blockIssue(block: Block, parent: string|undefined, contract:LayoutContr
       supported=only(a,['height']) && spacerHeight(a.height??'100px') && leaf(); break;
   }
   return supported ? null : 'The '+name.replace('core/','')+' block uses an unsupported setting or incomplete content.';
+}
+export function missingManagedImageAltCount(blocks:Block[],contract:LayoutContract={}):number{
+  if(contract.mode!=='content'||contract.managedMedia!==true)return 0;
+  const count=(nodes:Block[]):number=>nodes.reduce((total,b)=>total+Number(b.name==='core/image'&&missingManagedImageAlt(b.attributes))+count(b.innerBlocks??[]),0);
+  return count(blocks);
 }
 export function compatibilityIssue(blocks: Block[], contract: LayoutContract = {}): string | null {
   const contentSlots=blocks.filter(b=>b.name==='kern/content').length;
@@ -243,6 +253,14 @@ export function inspectMarkup(markup: string, contract:LayoutContract = {}) {
   } catch {
     return { blocks: [] as Block[], isValid: false, serialized: '', issue: 'The stored document could not be parsed safely.' };
   }
+}
+
+// Review warnings only describe a verified exact saved revision; a parser
+// recovery or dirty editor state never substitutes for the selected body.
+export function savedMissingManagedImageAltCount(markup:string):number{
+  const contract:LayoutContract={mode:'content',managedMedia:true};
+  const inspected=inspectMarkup(markup,contract);
+  return inspected.isValid?missingManagedImageAltCount(inspected.blocks,contract):0;
 }
 
 export function layoutFixtureMarkup() {

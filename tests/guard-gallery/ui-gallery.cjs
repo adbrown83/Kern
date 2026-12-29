@@ -76,7 +76,7 @@ const para=s=>'<!-- wp:paragraph -->\n<p>'+s+'</p>\n<!-- /wp:paragraph -->';
    // Use the actual native toolbar's roving focus and real menu option;
    // confirmed in the separate compact Gallery acceptance. No forced click
    // through overlapping inspector/toolbar chrome.
-   const nativeTools=p.getByRole('button',{name:'Block tools',exact:true});await nativeTools.focus();await nativeTools.press('Enter');
+   await p.keyboard.press('Alt+F10');
    const toolbar=p.getByRole('toolbar',{name:'Block tools',exact:true});await toolbar.waitFor();
    const add=toolbar.getByRole('button',{name:/^Add(?: image| images)?$/i});await add.waitFor();
    for(let i=0;i<30&&!(await focused(add));i++)await p.keyboard.press('ArrowRight');
@@ -128,7 +128,7 @@ const para=s=>'<!-- wp:paragraph -->\n<p>'+s+'</p>\n<!-- /wp:paragraph -->';
    await rail.locator('a[href="#'+id+'"]').click();
    await rail.getByRole('tab',{name:'Add Block',exact:true}).click();
    assert(await scope.evaluate(el=>el.classList.contains('is-selected')||el.getAttribute('aria-selected')==='true'),'exact native occurrence selected after Outline');
-   const nativeTools=p.getByRole('button',{name:'Block tools',exact:true});await nativeTools.focus();await nativeTools.press('Enter');
+   await p.keyboard.press('Alt+F10');
  }
  async function caption(p,scope,text,isGallery=false){
    await reselectOutline(p,scope);

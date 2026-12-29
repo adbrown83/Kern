@@ -94,7 +94,7 @@ const para=s=>'<!-- wp:paragraph -->\n<p>'+s+'</p>\n<!-- /wp:paragraph -->';
   await rail.locator('a[href="#'+id+'"]').click();
   await rail.getByRole('tab',{name:'Add Block',exact:true}).click();
   assert(await block.evaluate(el=>el.classList.contains('is-selected')||el.getAttribute('aria-selected')==='true'),'exact intended Image still selected after Outline');
-  const nativeTools=p.getByRole('button',{name:'Block tools',exact:true});await nativeTools.focus();await nativeTools.press('Enter');
+  await p.keyboard.press('Alt+F10');
   const toolbar=p.getByRole('button',{name:'Add caption',exact:true});
   await toolbar.waitFor();await toolbar.click();
   const editor=block.locator('figcaption[contenteditable=true]');
