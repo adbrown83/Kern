@@ -2,9 +2,11 @@
 
 namespace App\Domain\Publishing;
 
-use App\Domain\Content\DemoFixture;
 use App\Domain\Content\Fixture;
+use App\Domain\Theme\ThemeRepository;
+use App\Domain\Theme\LayoutService;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
@@ -20,14 +22,18 @@ final class SitePublicationService
 {
     public function __construct(private readonly BlockRenderer $renderer,private readonly SiteSnapshot $snapshots) {}
 
-    public function publish(string $requestId, array $selection,array $archives,int $author): array
+    public function publish(string $requestId, array $selection,array $archives,int $author,array $layoutSelection=[],?string $themeVersion=null): array
     {
         $selection=array_map(fn($pick)=>['id'=>strtolower($pick['id']),'revision_id'=>strtolower($pick['revision_id'])],$selection);
         $archives=array_map('strtolower',$archives);
         usort($selection,fn($a,$b)=>strcmp($a['id'],$b['id']) ?: strcmp($a['revision_id'],$b['revision_id']));
         sort($archives);
-        $fingerprint=$this->fingerprint(['publish',$selection,$archives]);
-        return $this->locked(function () use($requestId,$selection,$archives,$fingerprint,$author) {
+        $layoutSelection=array_map(fn($pick)=>['kind'=>$pick['kind'],'id'=>$pick['id'],'revision_id'=>strtolower($pick['revision_id'])],$layoutSelection);
+        usort($layoutSelection,fn($a,$b)=>strcmp($a['kind'].':'.$a['id'],$b['kind'].':'.$b['id'])?:strcmp($a['revision_id'],$b['revision_id']));
+        // Preserve the historical v1 request fingerprint when no new option is
+        // present; the additive v2 inputs remain part of exact idempotency.
+        $fingerprint=$this->fingerprint($layoutSelection===[]&&$themeVersion===null?['publish',$selection,$archives]:['publish',$selection,$archives,$layoutSelection,$themeVersion]);
+        return $this->locked(function () use($requestId,$selection,$archives,$fingerprint,$author,$layoutSelection,$themeVersion) {
             $store=$this->store();
             $active=$this->reconcile($store);
             $known=$this->request($requestId);
@@ -38,13 +44,21 @@ final class SitePublicationService
             abort_if($this->storeStatus($store,$requestId)!==null,409,'Request ID is already used by another publication.');
             // Don't mix a legacy one-page manifest with site selection.
             $previous=$this->activeMap($active);
-            $snapshot=DB::transaction(fn()=>$this->snapshots->freeze($selection,$archives,$previous));
+            $prior=$this->activePackage($active);
+            if ($prior===null&&$themeVersion===null&&!config('kern.demo_fixtures')) throw ValidationException::withMessages(['theme_version'=>'The first core site release requires an explicit approved theme version.']);
+            $theme=DB::transaction(fn()=>app(LayoutService::class)->freeze($themeVersion,$layoutSelection,$prior));
+            if ($theme!==null && ($theme['manifest']['version']!==($prior['manifest']['version']??null))) {
+                try { app(ThemeRepository::class)->assertCompatibleReferences($theme); }
+                catch (InvalidArgumentException $e) { throw ValidationException::withMessages(['selection'=>$e->getMessage()]); }
+            }
+            $snapshot=DB::transaction(fn()=>$this->snapshots->freeze($selection,$archives,$previous,$theme));
             $snapshotId=(string)Str::uuid();
-            $assets=$this->assetIdentity();
-            $known=DB::transaction(function () use($requestId,$selection,$archives,$fingerprint,$author,$snapshot,$snapshotId,$assets) {
+            $assets=$this->assetIdentity($theme);
+            $known=DB::transaction(function () use($requestId,$selection,$archives,$fingerprint,$author,$snapshot,$snapshotId,$assets,$theme,$layoutSelection,$themeVersion) {
                 DB::table('site_publication_requests')->insert([
                     'request_id'=>$requestId,'snapshot_id'=>$snapshotId,'kind'=>'publish','fingerprint'=>$fingerprint,
-                    'snapshot'=>$this->encode($snapshot),'theme_sha256'=>$assets['theme_sha256'],'image_sha256'=>$assets['image_sha256'],'media_metadata'=>$assets['media_metadata'],'selection'=>$this->encode($selection),'archive_ids'=>$this->encode($archives),'author_id'=>$author,
+                    'snapshot'=>$this->encode($snapshot),'layout_selection'=>$this->encode($layoutSelection),'requested_theme_version'=>$themeVersion,
+                    'frozen_image_base64'=>$theme?base64_encode($assets['image']):null,'theme_sha256'=>$assets['theme_sha256'],'image_sha256'=>$assets['image_sha256'],'media_metadata'=>$assets['media_metadata'],'selection'=>$this->encode($selection),'archive_ids'=>$this->encode($archives),'author_id'=>$author,
                 ]);
                 return $this->request($requestId);
             });
@@ -67,7 +81,7 @@ final class SitePublicationService
             if (!$previous || !is_string($snapshotId)) throw ValidationException::withMessages(['release_id'=>'Prior release has no matching frozen snapshot.']);
             DB::transaction(fn()=>DB::table('site_publication_requests')->insert([
                 'request_id'=>$requestId,'snapshot_id'=>$snapshotId,'kind'=>'rollback','fingerprint'=>$fingerprint,
-                'snapshot'=>$previous->snapshot,'theme_sha256'=>$previous->theme_sha256,'image_sha256'=>$previous->image_sha256,'media_metadata'=>$previous->media_metadata,'selection'=>'[]','archive_ids'=>'[]','source_release_id'=>$releaseId,'author_id'=>$author,
+                'snapshot'=>$previous->snapshot,'frozen_image_base64'=>$previous->frozen_image_base64,'theme_sha256'=>$previous->theme_sha256,'image_sha256'=>$previous->image_sha256,'media_metadata'=>$previous->media_metadata,'selection'=>'[]','archive_ids'=>'[]','source_release_id'=>$releaseId,'author_id'=>$author,
             ]));
             return $this->continueRequest($this->request($requestId),$store);
         });
@@ -95,28 +109,127 @@ final class SitePublicationService
         return $this->locked(function () {
             $store=$this->store(); $active=$this->reconcile($store); $request=$this->latestRequest();
             return ['is_site'=>isset($active['snapshot_id']), 'published_revisions'=>$this->activeMap($active),
-                'latest_publication'=>$request===null?null:$this->response($request,$store,$active)];
+                'latest_publication'=>$request===null?null:$this->response($request,$store,$active),
+                'theme_id'=>$active['theme']['id']??null,'theme_version'=>$active['theme']['version']??null,
+                'theme_digest'=>$active['theme']['digest']??null];
         });
     }
 
-    public function preview(string $pageId,string $revisionId): string
+    public function preview(string $pageId,string $revisionId,?string $themeVersion=null): string
     {
-        return $this->locked(function () use($pageId,$revisionId) {
-            $store=$this->store(); $active=$this->reconcile($store);
-            $map=$this->activeMap($active);
-            $revision=DB::table('content_revisions')->where('item_id',$pageId)->where('id',$revisionId)->first();
-            abort_if($revision===null,404);
-            if ($map===[]) {
-                foreach (DemoFixture::items() as $row) {
-                    if (in_array($row['path'],['/','/404'],true)) {
-                        $map[$row['id']]=DB::table('content_items')->where('id',$row['id'])->value('draft_revision_id');
+        return $this->locked(function () use($pageId,$revisionId,$themeVersion) {
+            $active=$this->reconcile($this->store());
+            $theme=$this->activePackage($active);
+            // Old v1 releases keep their old preview path, while an initial
+            // themed editor can preview approved starter defaults privately.
+            if ($themeVersion!==null) {
+                $approved=$theme['manifest']['version']??ThemeRepository::BASE_VERSION;
+                abort_unless($themeVersion===$approved||Gate::allows('kern.view-layouts'),403);
+                if ($themeVersion!==($theme['manifest']['version']??null)) {
+                    $selected=app(ThemeRepository::class)->package($themeVersion);
+                    $selected['overrides']=$theme['overrides']??[];
+                    $theme=(new ThemeRenderer($this->renderer))->validateTheme($selected,config('kern.fixture_media'));
+                }
+            } elseif ($theme===null&&$active===null&&app(ThemeRepository::class)->installed()) {
+                $theme=app(ThemeRepository::class)->package(ThemeRepository::BASE_VERSION);
+            }
+            [$snapshot,$path]=$this->previewSnapshot($active,$pageId,$revisionId,$theme);
+            return (new SiteReleasePlanner($this->renderer))->preview($snapshot,$path,config('kern.fixture_media'),$theme?ThemePackage::stylesheet($theme):$this->css());
+        });
+    }
+
+    public function editorContext(string $pageId,string $revisionId): array
+    {
+        return $this->locked(function() use($pageId,$revisionId): array {
+            $active=$this->reconcile($this->store());
+            $theme=$this->activePackage($active)??app(ThemeRepository::class)->package(ThemeRepository::BASE_VERSION);
+            [$snapshot,$path]=$this->previewSnapshot($active,$pageId,$revisionId,$theme);
+            $plan=(new SiteReleasePlanner($this->renderer))->validate($snapshot);
+            $item=$plan['items'][$path]; $seo=$item['seo'];
+            $context=new SitePageContext($plan['origin'],$plan['site_title'],$path,$item['locale'],$seo['canonical_path'],$seo['description'],$seo['noindex'],$plan['navigation']);
+            $renderer=new ThemeRenderer($this->renderer);
+            $template=$renderer->select($theme,$item);
+            return ['context'=>$renderer->editorContext($theme,$item,config('kern.fixture_media'),$context),'template_id'=>$template['id'],'theme_version'=>$theme['manifest']['version']];
+        });
+    }
+
+    public function previewLayout(string $kind,string $id,string $revision,?string $contentId=null,?string $themeVersion=null): string
+    {
+        Gate::authorize('kern.view-layouts');
+        return $this->locked(function() use($kind,$id,$revision,$contentId,$themeVersion): string {
+            $active=$this->reconcile($this->store());
+            $row=app(LayoutService::class)->revision($kind,$id,$revision);
+            $theme=app(ThemeRepository::class)->package($themeVersion??$row->base_theme_version);
+            $prior=$this->activePackage($active);
+            // Keep other explicitly approved live overrides for the candidate
+            // version; incompatible older defaults require a deliberate reset,
+            // not a deceptively clean source-only preview.
+            $theme['overrides']=$prior['overrides']??[];
+            $theme['overrides'][$kind.':'.$id]=app(LayoutService::class)->frozenRevision($row);
+            $theme=(new ThemeRenderer($this->renderer))->validateTheme($theme,config('kern.fixture_media'));
+            $decl=app(ThemeRepository::class)->entry($theme,$kind,$id);
+            if (!$decl) abort(422,'Layout unavailable for selected theme version.');
+            if ($contentId===null) {
+                // Choose an actual saved local page, never a fabricated or
+                // seed-specific item. Prefer live exemplar where available.
+                $candidates=DB::table('content_items as i')->join('content_revisions as r','i.draft_revision_id','=','r.id')
+                    ->where('i.status','active')->orderByRaw("CASE WHEN r.path = '/' THEN 0 WHEN r.path = '/404' THEN 2 ELSE 1 END")
+                    ->orderBy('r.path')->get(['i.id','i.type','r.path']);
+                foreach ($candidates as $candidate) {
+                    if ($kind==='part'&&$candidate->path==='/') {$contentId=$candidate->id;break;}
+                    if ($kind==='template') {
+                        try {(new ThemeRenderer($this->renderer))->select($theme,['type'=>$candidate->type,'path'=>$candidate->path,'template_id'=>$id]); $contentId=$candidate->id;break;}
+                        catch (RenderValidationException) {}
                     }
                 }
             }
-            $map[$pageId]=$revisionId;
-            $snapshot=$this->snapshots->build($map);
-            return (new SiteReleasePlanner($this->renderer))->preview($snapshot,$revision->path,config('kern.fixture_media'),$this->css());
+            $item=DB::table('content_items')->where('id',$contentId)->first();
+            abort_if(!$item,404); Gate::authorize('kern.view-content',$item);
+            // Prefer live exemplar if available; private draft only when no
+            // approved content exists and the reviewer can view that item.
+            $rev=$this->activeMap($active)[$contentId]??$item->draft_revision_id;
+            [$snapshot,$path]=$this->previewSnapshot($active,$contentId,$rev,$theme);
+            if ($kind==='template') foreach ($snapshot['items'] as &$record) if ($record['id']===$contentId) $record['template_id']=$id;
+            return (new SiteReleasePlanner($this->renderer))->preview($snapshot,$path,config('kern.fixture_media'),ThemePackage::stylesheet($theme));
         });
+    }
+
+    /** Exact same registered source CSS; no URL fetch or draft body exposure. */
+    public function approvedStylesheet(string $hash): ?string
+    {
+        return $this->locked(function() use($hash): ?string {
+            $active=$this->reconcile($this->store());
+            $repo=app(ThemeRepository::class);
+            if (!$repo->installed()) return null;
+            $versions=Gate::allows('kern.view-layouts')?array_column($repo->versions(),'version'):[($active['theme']['version']??ThemeRepository::BASE_VERSION)];
+            foreach ($versions as $version) {
+                $css=ThemePackage::stylesheet($repo->package($version));
+                if (hash_equals(hash('sha256',$css),$hash)) return $css;
+            }
+            return null;
+        });
+    }
+
+    private function previewSnapshot(?array $active,string $pageId,string $revisionId,?array $theme): array
+    {
+        $map=$this->activeMap($active);
+        $revision=DB::table('content_revisions')->where('item_id',$pageId)->where('id',$revisionId)->first();
+        abort_if($revision===null,404);
+        if ($map===[]) {
+            $required=DB::table('content_items as i')->join('content_revisions as r','i.draft_revision_id','=','r.id')
+                ->whereIn('r.path',['/','/404'])->where('i.type','page')->get(['i.id','i.draft_revision_id']);
+            foreach ($required as $row) $map[$row->id]=$row->draft_revision_id;
+        }
+        $map[$pageId]=$revisionId;
+        return [$this->snapshots->build($map,$theme),$revision->path];
+    }
+
+    private function activePackage(?array $manifest): ?array
+    {
+        if (!isset($manifest['theme'])) return null;
+        $request=$this->request($manifest['request_id']);
+        if (!$request) throw new RuntimeException('Missing approved theme snapshot.');
+        return json_decode($request->snapshot,true,512,JSON_THROW_ON_ERROR)['theme']??throw new RuntimeException('Missing frozen theme.');
     }
 
     private function continueRequest(stdClass $request, StaticReleaseStore $store): array
@@ -134,13 +247,26 @@ final class SitePublicationService
                 if ($request->kind==='rollback') {
                     $store->rollbackSite($request->request_id,$request->source_release_id);
                 } else {
+                    $snapshot=json_decode($request->snapshot,true,512,JSON_THROW_ON_ERROR);
+                    if (($snapshot['schema_version']??null)===2) {
+                        $css=ThemePackage::stylesheet($snapshot['theme']);
+                        $image=base64_decode($request->frozen_image_base64??'',true);
+                        if(!is_string($image)||!hash_equals($request->image_sha256,hash('sha256',$image))||!hash_equals($request->theme_sha256,hash('sha256',$css))) {
+                            $this->recordFailure($request->request_id,'frozen_assets_corrupt');
+                        } else {
+                            $media=json_decode($request->media_metadata,true,512,JSON_THROW_ON_ERROR);
+                            $store->publishSite($request->request_id,$request->snapshot_id,$snapshot,$media,
+                                isset($media[Fixture::MEDIA_PATH])?[Fixture::MEDIA_PATH=>$image]:[],$css);
+                        }
+                    } else {
                     $assets=$this->assetIdentity();
                     if ($assets['theme_sha256']!==$request->theme_sha256 || $assets['image_sha256']!==$request->image_sha256 ||
                         json_decode($assets['media_metadata'],true)!==json_decode($request->media_metadata,true)) {
                         $this->recordFailure($request->request_id,'frozen_assets_changed');
                     } else {
                         $store->publishSite($request->request_id,$request->snapshot_id,json_decode($request->snapshot,true,512,JSON_THROW_ON_ERROR),
-                            config('kern.fixture_media'),[Fixture::MEDIA_PATH=>$assets['image']],$assets['css']);
+                            config('kern.fixture_media'),config('kern.fixture_media')?[Fixture::MEDIA_PATH=>$assets['image']]:[],$assets['css']);
+                    }
                     }
                 }
             }
@@ -171,6 +297,10 @@ final class SitePublicationService
             'release_id'=>$confirmed?$active['release_id']:null,'active_release_id'=>$active['release_id']??null,
             'selection'=>json_decode($request->selection,true,512,JSON_THROW_ON_ERROR),
             'archive_ids'=>json_decode($request->archive_ids,true,512,JSON_THROW_ON_ERROR),
+            'layout_selection'=>Gate::allows('kern.view-layouts')?json_decode($request->layout_selection,true,512,JSON_THROW_ON_ERROR):[],
+            'requested_theme_version'=>Gate::allows('kern.view-layouts')?$request->requested_theme_version:null,
+            'published_layout_revisions'=>(object)array_map(fn($o)=>$o['revision_id'],$active['theme']['overrides']??[]),
+            'theme_id'=>$active['theme']['id']??null,'theme_version'=>$active['theme']['version']??null,'theme_digest'=>$active['theme']['digest']??null,
             'published_revisions'=>(object)$this->activeMap($active),
             'error_reason'=>$status==='failed'?($failure??$state['error_reason']??$state['status']??'superseded'):null,
         ];
@@ -180,7 +310,7 @@ final class SitePublicationService
     {
         $active=$store->active();
         if ($active===null) {
-            if (DB::table('content_items')->whereNotNull('published_revision_id')->exists())
+            if (DB::table('content_items')->whereNotNull('published_revision_id')->exists()||DB::table('layout_entries')->whereNotNull('published_revision_id')->exists())
                 throw new RuntimeException('Active origin missing; explicit publication recovery is required.');
             return null;
         }
@@ -199,7 +329,22 @@ final class SitePublicationService
         foreach ($active['items'] as $path=>$row) $actual[$path]=[$row['id'],$row['revision_id']];
         ksort($expected); ksort($actual);
         if ($expected!==$actual) throw new RuntimeException('Active manifest differs from the frozen revision selection.');
-        DB::transaction(function () use($map,$actual) {
+        $layoutMap=[];
+        if (($snapshot['schema_version']??null)===2) {
+            $theme=$snapshot['theme']??throw new RuntimeException('Missing frozen theme.');
+            $installed=app(ThemeRepository::class)->package($theme['manifest']['version']);
+            if (!hash_equals($installed['digest'],$theme['digest'])) throw new RuntimeException('Frozen theme source version does not match installed immutable identity.');
+            $plan=(new SiteReleasePlanner($this->renderer))->validate($snapshot);
+            $expectedTheme=(new ThemeRenderer($this->renderer))->metadata($theme,$plan['items']);
+            if (($active['theme']??null)!=$expectedTheme) throw new RuntimeException('Active theme metadata differs from frozen package/revision bindings.');
+            foreach ($theme['overrides'] as $key=>$frozen) {
+                [$kind,$id]=explode(':',$key,2);
+                $actualLayout=app(LayoutService::class)->frozenRevision(app(LayoutService::class)->revision($kind,$id,$frozen['revision_id']));
+                if ($actualLayout!==$frozen) throw new RuntimeException('Frozen layout revision differs from immutable database row.');
+                $layoutMap[$key]=$frozen['revision_id'];
+            }
+        } elseif(isset($active['theme'])) throw new RuntimeException('Legacy snapshot has unexpected theme metadata.');
+        DB::transaction(function () use($map,$actual,$layoutMap) {
             foreach ($map as $id=>$rev) {
                 if (!DB::table('content_revisions')->where('item_id',$id)->where('id',$rev)->exists()) throw new RuntimeException('Active release has an unknown revision.');
             }
@@ -214,6 +359,11 @@ final class SitePublicationService
             $old=DB::table('content_items')->whereNotNull('published_revision_id')->pluck('published_revision_id','id')->all();
             foreach ($old as $id=>$rev) if (!isset($map[$id])) DB::table('content_items')->where('id',$id)->update(['published_revision_id'=>null]);
             foreach ($map as $id=>$rev) if (($old[$id]??null)!==$rev) DB::table('content_items')->where('id',$id)->update(['published_revision_id'=>$rev]);
+            foreach (DB::table('layout_entries')->get() as $entry) {
+                $revision=$layoutMap[$entry->kind.':'.$entry->entry_id]??null;
+                if ($entry->published_revision_id!==$revision) DB::table('layout_entries')->where('theme_id',$entry->theme_id)
+                    ->where('kind',$entry->kind)->where('entry_id',$entry->entry_id)->update(['published_revision_id'=>$revision]);
+            }
         });
         return $active;
     }
@@ -242,11 +392,11 @@ final class SitePublicationService
     private function fingerprint(array $data): string { return hash('sha256',$this->encode($data)); }
     private function sameRequest(stdClass $request,string $fingerprint): void { abort_unless(hash_equals($request->fingerprint,$fingerprint),409,'Request ID already belongs to another frozen operation.'); }
 
-    private function assetIdentity(): array
+    private function assetIdentity(?array $theme=null): array
     {
-        $image=file_get_contents(public_path(ltrim(Fixture::MEDIA_PATH,'/')));
+        $image=config('kern.fixture_media')?file_get_contents(public_path(ltrim(Fixture::MEDIA_PATH,'/'))):'';
         if (!is_string($image)) throw new RuntimeException('Approved media fixture unavailable.');
-        $css=$this->css();
+        $css=$theme?ThemePackage::stylesheet($theme):$this->css();
         return ['image'=>$image,'css'=>$css,'theme_sha256'=>hash('sha256',$css),'image_sha256'=>hash('sha256',$image),
             'media_metadata'=>$this->encode(config('kern.fixture_media'))];
     }

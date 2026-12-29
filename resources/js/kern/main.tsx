@@ -4,7 +4,11 @@ import { AdminPage, saveViaLaravel } from './AdminPage';
 import type { PageRecord } from './state.mjs';
 import { FixtureEditor } from './FixtureEditor';
 import {ContentList} from './ContentDirectory';
-import {contentHref,createContent,isContentType,isUuid,readContent,readContentTypes,readDirectory,labelFor} from './content';
+import {clearStoredBasket} from './review-basket';
+import {LayoutEditor,LayoutList} from './LayoutStudio';
+import {readSiteTheme,readContentContext,readLayouts,readLayout} from './layouts';
+import {parseDirectoryQuery,validatedReturn} from './directory-query.mjs';
+import {contentHref,createContent,isContentType,isUuid,readContent,readContentTypes,readDirectory,matchesDescriptor} from './content';
 import {contentPreviewHref,publishContentRevision,reconcileContentRevision,readLatestSitePublication} from './site-publication';
 import { previewHref, publishRevision, reconcilePublication } from './publication';
 import '@wordpress/components/build-style/style.css';
@@ -44,22 +48,44 @@ async function boot() {
   const element = document.getElementById('kern-app');
   if (!element) return;
   const root = createRoot(element);
+  document.addEventListener('submit',event=>{if(event.target instanceof HTMLFormElement&&new URL(event.target.action,location.href).pathname==='/logout')clearStoredBasket();},true);
   const legacyId = element.dataset.pageId;
   const contentId = element.dataset.contentId;
+  const layoutKind=element.dataset.layoutKind,layoutId=element.dataset.layoutId;
+  const queryParams=new URLSearchParams(window.location.search);
+  const versionRaw=queryParams.get('theme_version');
+  const version=versionRaw&&/^[0-9][a-z0-9.-]{0,39}$/i.test(versionRaw)?versionRaw:undefined;
   root.render(<p role="status">Loading content…</p>);
   try {
+    if(layoutKind&&layoutId){
+      if(!['template','part'].includes(layoutKind)||!/^[a-z0-9][a-z0-9_-]{0,79}$/.test(layoutId))throw new Error('Invalid layout identifier.');
+      const kind=layoutKind as 'template'|'part';
+      const [entry,theme,types,latest]=await Promise.all([readLayout(kind,layoutId,undefined,version),readSiteTheme(undefined,version),
+        readContentTypes(),readLatestSitePublication().catch(()=>undefined)]);
+      if(!theme.capabilities.can_view_layouts)throw new Error('Layout access unavailable.');
+      document.title='Edit '+entry.label+' · Kern Studio';
+      root.render(<LayoutEditor initial={entry} theme={theme} types={types} latest={latest} FixtureEditor={FixtureEditor}/>);
+      return;
+    }
+    if(window.location.pathname==='/admin/layouts'){
+      const [directory,types,latest]=await Promise.all([readLayouts(undefined,version),readContentTypes(),readLatestSitePublication().catch(()=>undefined)]);
+      document.title='Layouts · Kern Studio';
+      root.render(<LayoutList directory={directory} types={types} latest={latest}/>);return;
+    }
     if(contentId){
       if(!isUuid(contentId))throw new Error('Invalid content identifier.');
-      const [page,types,latest]=await Promise.all([
-        readContent(contentId),readContentTypes(),readLatestSitePublication().catch(()=>undefined)
+      const [page,types,latest,theme]=await Promise.all([
+        readContent(contentId),readContentTypes(),readLatestSitePublication().catch(()=>undefined),readSiteTheme().catch(()=>undefined)
       ]);
+      const context=await readContentContext(contentId,page.draft.id).catch(()=>undefined);
       const type=types.find(d=>d.type===page.type);
-      if(!type)throw new Error('Unknown content type.');
-      document.title='Edit '+labelFor[page.type].one.toLowerCase()+' · Kern';
+      if(!type||!matchesDescriptor(type,page.fields))throw new Error('Unknown content type or field schema.');
+      document.title='Edit '+type.label.toLowerCase()+' · Kern';
       const unavailable=latest===undefined?'Publication status is unavailable. Check the content list before publishing.':
         latest?.status==='pending'?'A site publication is pending. Check its status from the content list.':
         !latest?.active_release_id?'Publish the first site release from the content list, including the homepage and fallback.':undefined;
-      root.render(<AdminPage initialPage={page} contentType={type} contentTypes={types}
+      root.render(<AdminPage initialPage={page} contentType={type} contentTypes={types} siteTheme={theme} initialContext={context} loadContext={readContentContext}
+        returnHref={validatedReturn(queryParams.get('return'),page.type)}
         canEdit={page.capabilities.can_edit} canPublish={page.capabilities.can_publish&&!unavailable}
         publishUnavailableReason={page.capabilities.can_publish?unavailable:undefined} FixtureEditor={FixtureEditor}
         saveRevision={saveViaLaravel} previewHref={contentPreviewHref} publishRevision={publishContentRevision}
@@ -80,14 +106,17 @@ async function boot() {
         reconcilePublication={reconcilePublication}/>);
       return;
     }
-    const [directory,latest]=await Promise.all([readDirectory(),readLatestSitePublication().catch(()=>undefined)]);
-    const requested=new URLSearchParams(window.location.search).get('type');
-    const active=isContentType(requested)?requested:directory.types[0]?.type;
-    if(!active)throw new Error('No supported content types returned.');
-    document.title=labelFor[active].many+' · Kern';
-    root.render(<ContentList directory={directory} active={active} latestPublication={latest} create={createContent}
-      onCreated={record=>window.location.assign(contentHref(record.id))}/>);
+    const types=await readContentTypes();
+    const query=parseDirectoryQuery(window.location.search,types.map(d=>d.type));
+    const [directory,latest,theme]=await Promise.all([readDirectory(undefined,query),readLatestSitePublication().catch(()=>undefined),readSiteTheme().catch(()=>undefined)]);
+    const descriptor=directory.types.find(d=>d.type===query.type);if(!descriptor)throw new Error('Unregistered content type.');
+    document.title=descriptor.plural_label+' · Kern Studio';
+    root.render(<ContentList directory={directory} initialQuery={query} latestPublication={latest} create={createContent}
+      canViewLayouts={theme?.capabilities.can_view_layouts??directory.capabilities.can_view_layouts}
+      canPublishLayouts={theme?.capabilities.can_publish_layouts??directory.capabilities.can_publish_layouts} themeVersion={theme?.theme_version}
+      onCreated={(record,returnHref)=>window.location.assign(contentHref(record.id,returnHref))}/>);
   }catch{
+    clearStoredBasket();
     // Don't disclose internal details or report an empty directory on a failed API read.
     root.render(<main className="kern-admin-main" id="main-content">
       <p role="alert">The saved content could not be opened. Sign in again or retry.</p>

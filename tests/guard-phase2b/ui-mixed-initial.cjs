@@ -1,0 +1,58 @@
+#!/usr/bin/env node
+'use strict';
+/** Actual fresh-site Studio mixed-type review basket. No baseline API
+ * publication: publisher explicitly selects all required content and layout. */
+const assert=require('node:assert/strict');const fs=require('node:fs');const path=require('node:path');const {launchBrowser}=require('../browser-tools/launch.cjs');
+const S=JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures/scenario.json'),'utf8')),M=S.markers,E=process.env;
+const local=x=>{const u=new URL(x);assert(['http:','https:'].includes(u.protocol)&&['localhost','127.0.0.1','[::1]'].includes(u.hostname)&&u.pathname==='/'&&!u.username&&!u.password&&!u.hash&&!u.search);return u.origin;};
+const sorted=(a,key='id')=>[...a].sort((x,y)=>String(x[key]).localeCompare(String(y[key])));let count=0;const ck=(s,v=true)=>{assert(v,s);count++;console.log('PASS '+s);};
+(async()=>{
+ assert.equal(E.GUARD_DISPOSABLE,'1');const admin=local(E.GUARD_ADMIN_ORIGIN),pub=local(E.GUARD_STATIC_ORIGIN);assert.notEqual(admin,pub);
+ const browser=await launchBrowser(),contexts=[],errors=[],external=[];
+ async function ctx(){const c=await browser.newContext({viewport:{width:1280,height:900}});contexts.push(c);await c.route('**/*',r=>{const u=new URL(r.request().url());if([admin,pub].includes(u.origin)||['data:','blob:','about:'].includes(u.protocol))return r.continue();external.push(u.origin);return r.abort();});return c;}
+ async function login(role,pw){const c=await ctx(),p=await c.newPage();p.on('pageerror',e=>errors.push(String(e)));await p.goto(admin+'/login');await p.getByLabel('Email',{exact:true}).fill(role+'@kern.test');await p.getByLabel('Password',{exact:true}).fill(pw);await p.getByRole('button',{name:'Sign in',exact:true}).click();await p.waitForURL(u=>u.pathname!='/login');return {c,p};}
+ async function get(s,p){const r=await s.c.request.get(admin+p,{headers:{accept:'application/json'},maxRedirects:0});assert.equal(r.status(),200);return r.json();}
+ async function csrf(s){const token=await s.p.locator('meta[name=csrf-token]').getAttribute('content');assert(token);return {accept:'application/json','x-csrf-token':token};}
+ async function post(s,p,data,status=201){const r=await s.c.request.post(admin+p,{headers:await csrf(s),data,maxRedirects:0});assert.equal(r.status(),status);return r.json();}
+ const box=(p,r)=>p.getByRole('checkbox',{name:`Select ${r.title} (${r.path})`,exact:true});
+ const layoutBox=(p,label,kind,id)=>p.getByRole('checkbox',{name:`Select ${label} (${kind}: ${id})`,exact:true});
+ async function review(p){await p.getByRole('button',{name:'Review selected changes',exact:true}).click();const d=p.getByRole('dialog',{name:'Review changes',exact:true});await d.waitFor({timeout:30000});return d;}
+ async function close(d){await d.locator('.studio-dialog-actions').getByRole('button',{name:'Close review',exact:true}).click();}
+ async function showType(p,label){await p.getByRole('navigation',{name:'Content types'}).getByRole('link',{name:label,exact:true}).click();await p.getByRole('heading',{name:label,exact:true}).waitFor();await p.getByRole('table').waitFor();}
+ async function showLayouts(p,version){await p.goto(admin+'/admin/layouts?theme_version='+version);await p.getByRole('heading',{name:'Layouts',exact:true}).waitFor({timeout:60000});await p.locator('.studio-table-region[aria-label="Shared parts"]').waitFor();}
+ async function removeByRev(p,id){if(!await p.locator('.studio-basket-items[open]').count())await p.getByText('View selected items',{exact:true}).click();const li=p.locator('.studio-basket-items li').filter({hasText:id});assert.equal(await li.count(),1);await li.getByRole('button',{name:/^Remove /}).click();}
+ try{
+  const editor=await login('editor',E.GUARD_EDITOR_PASSWORD),publisher=await login('publisher',E.GUARD_PUBLISHER_PASSWORD),designer=await login('layout-admin',E.GUARD_LAYOUT_ADMIN_PASSWORD),visitor=await ctx(),p=publisher.p;
+  const list=(await get(editor,'/api/v1/content')).items,byPath=new Map(list.map(x=>[x.path,x]));assert(S.initial_paths.every(p=>byPath.has(p)));assert.equal(await get(publisher,'/api/v1/site/publications/latest'),null,'fresh no active release');
+  // Synthetic saved layout drafts; actual layout authoring is independently
+  // proven in ui-theme. Header selected version 0.1; footer 0.2 is a deliberate
+  // mixed-version conflict probe and will be explicitly removed, never swept.
+  const hdr='<!-- wp:paragraph -->\n<p>'+M.header_override+'</p>\n<!-- /wp:paragraph -->\n\n<!-- wp:kern/navigation /-->';
+  const header=await post(designer,'/api/v1/layouts/part/header/revisions',{theme_version:S.theme_baseline_version,base_revision_id:null,body:hdr,contract_version:1});const footer=await post(designer,'/api/v1/layouts/part/footer/revisions',{theme_version:S.theme_upgrade_version,base_revision_id:null,body:'<!-- wp:paragraph -->\n<p>'+M.footer_override+'</p>\n<!-- /wp:paragraph -->',contract_version:1});
+  await editor.p.goto(admin+'/admin?type=page');await editor.p.getByRole('table').waitFor({timeout:30000});ck('ordinary editor cannot select publisher-only initial content changes',await box(editor.p,byPath.get('/')).isDisabled());
+  await p.goto(admin+'/admin?type=page');await p.getByRole('table').waitFor();await box(p,byPath.get('/')).check();let d=await review(p);ck('initial homepage-only review requires explicit fallback and blocks publication',(await d.innerText()).includes('requires the homepage (/) and fallback (/404)')&&await d.getByRole('button',{name:'Publish 1 selected change',exact:true}).isDisabled());await close(d);
+  for(const x of S.initial_paths.map(p=>byPath.get(p)).filter(x=>x.type==='page'&&x.path!=='/'))await box(p,x).check();assert(!await box(p,byPath.get('/kern-fixture')).isChecked());
+  await p.getByRole('searchbox',{name:'Search content'}).fill('about');await p.getByRole('button',{name:'Search',exact:true}).click();await p.getByText('Showing 1–1 of 1',{exact:true}).waitFor();ck('explicit page basket survives filter, off-page identities retained',await p.getByText('7 selected · 6 off this page',{exact:true}).count()===1);
+  for(const [type,label] of [['service','Services'],['staff','Staff'],['article','Articles']]){
+    await showType(p,label);for(const x of S.initial_paths.map(path=>byPath.get(path)).filter(x=>x.type===type))await box(p,x).check();
+  }
+  ck('cross-type explicit basket holds required 12 only, private article unchecked',await p.getByText(/12 selected/).count()===1&&!await box(p,byPath.get('/news/guard-private')).isChecked());
+  // Stale selected about revision after another contributor saves; never
+  // quietly replace the old opaque revision ID with the latest saved draft.
+  const about=await get(editor,'/api/v1/content/'+byPath.get('/about').id);const changed=await post(editor,'/api/v1/content/'+about.id+'/revisions',{title:about.title,path:about.path,fields:about.fields,seo:about.seo,template_id:about.template_id,contract_version:1,base_revision_id:about.draft.id,body:about.draft.body+'\n\n<!-- wp:paragraph -->\n<p>GUARD EXPLICITLY RESELECTED STALE ITEM.</p>\n<!-- /wp:paragraph -->'});
+  d=await review(p);const staleText=await d.innerText();ck('stale basket blocks actual publication and retains original immutable ID',staleText.includes('Remove and reselect')&&staleText.includes(about.draft.id)&&!staleText.includes(changed.draft.id)&&await d.getByRole('button',{name:'Publish 12 selected changes',exact:true}).isDisabled());await close(d);
+  await removeByRev(p,about.draft.id);await showType(p,'Pages');await box(p,{...byPath.get('/about'),title:changed.title,path:changed.path}).check();ck('stale selection explicitly removed and reselected, total remains 12',await p.getByText(/12 selected/).count()===1);
+  // Cross-document navigation persists opaque references only, including layout
+  // selections from the selected approved version. No implicit source sweep.
+  await showLayouts(p,S.theme_baseline_version);await layoutBox(p,'Header','part','header').check();await showLayouts(p,S.theme_upgrade_version);await layoutBox(p,'Footer','part','footer').check();
+  d=await review(p);const mixed=await d.innerText();ck('mixed layout versions explicitly blocked',mixed.includes('Layouts from different theme versions cannot be combined')&&await d.getByRole('button',{name:'Publish 14 selected changes',exact:true}).isDisabled());await close(d);await removeByRev(p,footer.draft.id);
+  // Return to content list, confirm exact persisted refs (not titles/body or
+  // stale permission decisions). Browser storage check only synthetic tab.
+  await p.goto(admin+'/admin?type=page');await p.getByRole('table').waitFor();const persisted=await p.evaluate(()=>JSON.parse(sessionStorage.getItem('kern-studio-review-basket-v1')||'[]'));ck('cross-document basket persists opaque exact revision IDs only, no body/title',persisted.length===13&&persisted.every(x=>x.revision_id&&x.id&&!('title' in x)&&!('body' in x)&&!('capabilities' in x))&&persisted.some(x=>x.revision_id===header.draft.id)&&persisted.some(x=>x.revision_id===changed.draft.id)&&!persisted.some(x=>x.revision_id===footer.draft.id||x.revision_id===about.draft.id));
+  d=await review(p);const reviewed=await d.innerText();const expected=S.initial_paths.map(path=>{const r=byPath.get(path);return {id:r.id,revision_id:path==='/about'?changed.draft.id:r.draft_revision_id};});ck('first complete mixed-type review exact 12 body + 1 shared revision and approved theme visible',expected.every(x=>reviewed.includes(x.revision_id))&&reviewed.includes(header.draft.id)&&reviewed.includes(S.theme_baseline_version)&&!reviewed.includes(footer.draft.id)&&!reviewed.includes(byPath.get('/news/guard-private').draft_revision_id));
+  const wait=p.waitForResponse(r=>r.url()===admin+'/api/v1/site/publications'&&r.request().method()==='POST',{timeout:30000});await d.getByRole('button',{name:'Publish 13 selected changes',exact:true}).click();const response=await wait;assert.equal(response.status(),200);const request=response.request().postDataJSON(),receipt=await response.json();assert.deepEqual(sorted(request.selection),sorted(expected));assert.deepEqual(request.layout_selection,[{kind:'part',id:'header',revision_id:header.draft.id}]);ck('actual first Studio site publish exact 12 body IDs and explicit approved theme/header, no sweep',request.theme_version===S.theme_baseline_version&&request.archive_ids.length===0&&receipt.status==='published'&&receipt.active_release_id===receipt.release_id&&receipt.theme_version===S.theme_baseline_version&&Object.keys(receipt.published_revisions).length===12&&receipt.published_layout_revisions['part:header']===header.draft.id&&!('part:footer' in receipt.published_layout_revisions));
+  for(const pathname of S.initial_paths){const r=await visitor.request.get(pub+pathname,{maxRedirects:0});assert.equal(r.status(),pathname==='/404'?404:200);const raw=await r.text();assert(raw.includes(M.header_override)&&!raw.includes(M.footer_override));if(pathname==='/about')assert(raw.includes('GUARD EXPLICITLY RESELECTED STALE ITEM.'));}
+  for(const pathname of S.excluded_paths)assert.equal((await visitor.request.get(pub+pathname,{maxRedirects:0})).status(),404);ck('actual full mixed first release all routes, header selected, private layout/body routes excluded');
+  ck('actual browser no unexpected page errors or nonlocal requests',errors.length===0&&external.length===0);console.log(`GUARD PHASE2B1 INITIAL MIXED STUDIO UI SUMMARY ${count} passed, zero raised failures.`);
+ }finally{for(const c of contexts)await c.close().catch(()=>{});await browser.close();}
+})().catch(e=>{console.error(`GUARD PHASE2B1 INITIAL MIXED STUDIO UI NOT PASSED after ${count} checks: ${e.message}`);process.exitCode=1;});

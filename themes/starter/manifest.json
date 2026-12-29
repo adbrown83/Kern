@@ -1,0 +1,130 @@
+{
+  "manifest_version": 1,
+  "id": "kern-starter",
+  "version": "0.1.0",
+  "kern_contract_version": 1,
+  "assets": {
+    "theme_json": "theme.json",
+    "stylesheet": "theme.css"
+  },
+  "templates": [
+    {
+      "id": "home",
+      "file": "templates/home.html",
+      "roles": [
+        "home"
+      ],
+      "compatible_types": [
+        "page"
+      ],
+      "admin_editable": true
+    },
+    {
+      "id": "page",
+      "file": "templates/page.html",
+      "roles": [
+        "detail"
+      ],
+      "compatible_types": [
+        "page"
+      ],
+      "admin_editable": true
+    },
+    {
+      "id": "article",
+      "file": "templates/article.html",
+      "roles": [
+        "detail"
+      ],
+      "compatible_types": [
+        "article"
+      ],
+      "admin_editable": true
+    },
+    {
+      "id": "archive",
+      "file": "templates/archive.html",
+      "roles": [
+        "archive"
+      ],
+      "compatible_types": [
+        "page"
+      ],
+      "admin_editable": true
+    },
+    {
+      "id": "not-found",
+      "file": "templates/404.html",
+      "roles": [
+        "not_found"
+      ],
+      "compatible_types": [
+        "page"
+      ],
+      "admin_editable": true
+    }
+  ],
+  "parts": [
+    {
+      "id": "header",
+      "file": "parts/header.html",
+      "region": "header",
+      "admin_editable": true
+    },
+    {
+      "id": "footer",
+      "file": "parts/footer.html",
+      "region": "footer",
+      "admin_editable": true
+    }
+  ],
+  "role_defaults": {
+    "home": "home",
+    "detail": "page",
+    "archive": "archive",
+    "not_found": "not-found"
+  },
+  "content_type_defaults": {
+    "page": "page",
+    "article": "article"
+  },
+  "sha256": {
+    "theme.json": "24510d422b531b897a554a4bd0f42c20c6810eadc669311de6aa9762edc9eb4a",
+    "theme.css": "1268038b1a0a0c7a46acb5f4a7d319b33cc4b11eb7df0f50684ec878841f1d25",
+    "templates/home.html": "4434e7253063c92182b65361bd0aba9f606dfdefc0ba8575d085164fda28821c",
+    "templates/page.html": "4434e7253063c92182b65361bd0aba9f606dfdefc0ba8575d085164fda28821c",
+    "templates/article.html": "2cf9d7820b08c79d03bbfa9c5b11e228fefda8d1792050caf8c6c1cb9b6c23ad",
+    "templates/archive.html": "4434e7253063c92182b65361bd0aba9f606dfdefc0ba8575d085164fda28821c",
+    "templates/404.html": "4434e7253063c92182b65361bd0aba9f606dfdefc0ba8575d085164fda28821c",
+    "parts/header.html": "1c52fa9fb71de170d2cc0da244d5b581fe9c4510912270f4aa524968ef9cab90",
+    "parts/footer.html": "d244ecd88317bf1717b22cc035331ff21d4ecbd7e40b74d04fc518dc59f3fc48"
+  },
+  "content_types": [
+    {
+      "type": "page",
+      "label": "Page",
+      "plural_label": "Pages",
+      "path_prefix": "/",
+      "fields": []
+    },
+    {
+      "type": "article",
+      "label": "Article",
+      "plural_label": "Articles",
+      "path_prefix": "/news",
+      "fields": [
+        {
+          "name": "summary",
+          "type": "string",
+          "required": true,
+          "max_length": 500
+        },
+        {
+          "name": "published_on",
+          "type": "date",
+          "required": true
+        }
+      ]
+    }
+  ]
+}

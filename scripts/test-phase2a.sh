@@ -4,7 +4,7 @@
 set -euo pipefail
 R="$(cd "$(dirname "$0")/.." && pwd)"
 MODE="${1:-http}"
-[[ "$MODE" == http || "$MODE" == ui || "$MODE" == native ]] || { echo 'Usage: scripts/test-phase2a.sh native|http|ui'; exit 2; }
+[[ "$MODE" == http || "$MODE" == ui || "$MODE" == native || "$MODE" == directory || "$MODE" == theme || "$MODE" == ui-directory || "$MODE" == ui-theme || "$MODE" == ui-mixed-initial || "$MODE" == generic || "$MODE" == ui-generic ]] || { echo 'Usage: scripts/test-phase2a.sh native|http|ui|directory|theme|ui-directory|ui-theme|ui-mixed-initial|generic|ui-generic'; exit 2; }
 for cmd in php initdb postgres pg_isready createdb openssl curl python3 node; do command -v "$cmd" >/dev/null || { echo "Missing $cmd"; exit 2; }; done
 [[ -f "$R/vendor/autoload.php" ]] || { echo 'Run composer install from lock first.'; exit 2; }
 if [[ "$MODE" != native ]]; then [[ -f "$R/public/build/manifest.json" ]] || { echo 'Run npm ci and npm run build first.'; exit 2; }; fi
@@ -42,23 +42,48 @@ for i in $(seq 1 100); do pg_isready -q -h 127.0.0.1 -p "$PGPORT" && break; slee
 kill -0 "$PGPID"
 export PGPASSWORD="$(cat "$RUN/pg-password")"
 createdb -h 127.0.0.1 -p "$PGPORT" -U kern_owner kern_test
-export APP_ENV=local APP_DEBUG=false APP_URL="http://127.0.0.1:$ADMINPORT" APP_KEY="base64:$(openssl rand -base64 32)" DB_CONNECTION=pgsql DB_HOST=127.0.0.1 DB_PORT="$PGPORT" DB_DATABASE=kern_test DB_USERNAME=kern_owner DB_PASSWORD="$PGPASSWORD" SESSION_DRIVER=database CACHE_STORE=array LOG_CHANNEL=stderr KERN_EDITOR_PASSWORD="$(openssl rand -hex 16)" KERN_PUBLISHER_PASSWORD="$(openssl rand -hex 16)" KERN_VIEWER_PASSWORD="$(openssl rand -hex 16)" KERN_RELEASE_ROOT="$RUN/releases"
+export APP_ENV=local APP_DEBUG=false APP_URL="http://127.0.0.1:$ADMINPORT" APP_KEY="base64:$(openssl rand -base64 32)" DB_CONNECTION=pgsql DB_HOST=127.0.0.1 DB_PORT="$PGPORT" DB_DATABASE=kern_test DB_USERNAME=kern_owner DB_PASSWORD="$PGPASSWORD" SESSION_DRIVER=database CACHE_STORE=array LOG_CHANNEL=stderr KERN_EDITOR_PASSWORD="$(openssl rand -hex 16)" KERN_PUBLISHER_PASSWORD="$(openssl rand -hex 16)" KERN_VIEWER_PASSWORD="$(openssl rand -hex 16)" KERN_LAYOUT_ADMIN_PASSWORD="$(openssl rand -hex 16)" KERN_RELEASE_ROOT="$RUN/releases"
 cd "$R"
 php artisan migrate --force --no-interaction
-php artisan db:seed --force --no-interaction
-APP_ENV=testing php vendor/bin/phpunit --filter Kern --no-progress
+if [[ "$MODE" == generic || "$MODE" == ui-generic ]]; then
+    export KERN_DEMO_FIXTURES=false GUARD_DISPOSABLE=1 KERN_SITE_TITLE="Guard Generic Site" KERN_SITE_ORIGIN="https://guard-generic.example.test"
+    php artisan db:seed --force --no-interaction
+    php tests/fixtures/bootstrap-synthetic-actors.php
+    python3 tests/guard-generic/generate-themes.py themes/starter "$RUN/generic-themes"
+    export KERN_TEST_THEME_GENERIC_ADD_ROOT="$RUN/generic-themes/generic-add" \
+      KERN_TEST_THEME_GENERIC_REMOVE_UNUSED_ROOT="$RUN/generic-themes/generic-remove-unused" \
+      KERN_TEST_THEME_GENERIC_REMOVE_BOUND_ROOT="$RUN/generic-themes/generic-remove-bound" \
+      KERN_TEST_THEME_GENERIC_REMOVE_OVERRIDE_ROOT="$RUN/generic-themes/generic-remove-override" \
+      KERN_TEST_THEME_GENERIC_REMOVE_TYPE_ROOT="$RUN/generic-themes/generic-remove-type" \
+      KERN_TEST_THEME_GENERIC_REMOVE_EFFECTIVE_ROOT="$RUN/generic-themes/generic-remove-effective" \
+      KERN_TEST_THEME_GENERIC_REMOVE_RACE_ROOT="$RUN/generic-themes/generic-remove-race"
+    php tests/guard-generic/native-registry.php . "$RUN/generic-themes"
+else
+    export KERN_DEMO_FIXTURES=true KERN_TEST_THEME_DEMO_ROOT="$RUN/theme-demo" KERN_TEST_THEME_UPGRADE_ROOT="$RUN/theme-upgrade"
+    python3 tests/fixtures/themes/generate-demo.py themes/starter "$KERN_TEST_THEME_DEMO_ROOT"
+    python3 tests/fixtures/themes/generate-upgrade.py "$KERN_TEST_THEME_DEMO_ROOT" "$KERN_TEST_THEME_UPGRADE_ROOT"
+    php artisan db:seed --force --no-interaction
+    php artisan kern:theme:import upgrade
+    APP_ENV=testing php vendor/bin/phpunit --filter Kern --no-progress
+fi
 [[ "$MODE" != native ]] || exit 0
 (cd "$R/public"; exec php -S "127.0.0.1:$ADMINPORT" "$R/vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php") > "$RUN/admin.log" 2>&1 & APID=$!; PIDS+=("$APID")
 python3 tests/PressPhase2/static-http.py "$KERN_RELEASE_ROOT" --serve "$STATICPORT" > "$RUN/static.log" 2>&1 & SPID=$!; PIDS+=("$SPID")
 for i in $(seq 1 100); do curl --noproxy '*' -fsS "http://127.0.0.1:$ADMINPORT/up" >/dev/null 2>&1 && break; sleep .1; done
 kill -0 "$APID"; kill -0 "$SPID"
 curl --noproxy '*' -fsS "http://127.0.0.1:$ADMINPORT/up" >/dev/null
-export GUARD_DISPOSABLE=1 GUARD_ADMIN_ORIGIN="http://127.0.0.1:$ADMINPORT" GUARD_STATIC_ORIGIN="http://127.0.0.1:$STATICPORT" GUARD_EDITOR_PASSWORD="$KERN_EDITOR_PASSWORD" GUARD_PUBLISHER_PASSWORD="$KERN_PUBLISHER_PASSWORD" GUARD_DENIED_PASSWORD="$KERN_VIEWER_PASSWORD" GUARD_ENABLE_PREVIEW=1 GUARD_ENABLE_ROLLBACK=1
-if [[ "$MODE" == http ]]; then
-    python3 tests/guard-phase2/http-phase2.py | tee "$RUN/guard.log"
-else
-    node tests/guard-phase2/ui-phase2.cjs | tee "$RUN/guard.log"
-fi
+export GUARD_DISPOSABLE=1 GUARD_ADMIN_ORIGIN="http://127.0.0.1:$ADMINPORT" GUARD_STATIC_ORIGIN="http://127.0.0.1:$STATICPORT" GUARD_EDITOR_PASSWORD="$KERN_EDITOR_PASSWORD" GUARD_PUBLISHER_PASSWORD="$KERN_PUBLISHER_PASSWORD" GUARD_DENIED_PASSWORD="$KERN_VIEWER_PASSWORD" GUARD_LAYOUT_ADMIN_PASSWORD="$KERN_LAYOUT_ADMIN_PASSWORD" GUARD_ENABLE_PREVIEW=1 GUARD_ENABLE_ROLLBACK=1
+case "$MODE" in
+    http) python3 tests/guard-phase2/http-phase2.py | tee "$RUN/guard.log" ;;
+    ui) node tests/guard-phase2/ui-phase2.cjs | tee "$RUN/guard.log" ;;
+    directory) python3 tests/guard-phase2b/http-directory.py | tee "$RUN/guard.log" ;;
+    theme) python3 tests/guard-phase2b/http-theme.py | tee "$RUN/guard.log" ;;
+    ui-directory) node tests/guard-phase2b/ui-directory.cjs | tee "$RUN/guard.log" ;;
+    ui-theme) node tests/guard-phase2b/ui-theme.cjs | tee "$RUN/guard.log" ;;
+    ui-mixed-initial) node tests/guard-phase2b/ui-mixed-initial.cjs | tee "$RUN/guard.log" ;;
+    generic) python3 tests/guard-generic/http-generic.py | tee "$RUN/guard.log" ;;
+    ui-generic) node tests/guard-generic/ui-generic.cjs | tee "$RUN/guard.log" ;;
+esac
 # Compare independent origin responses including status and digest of each
 # intended route before/after stopping both actual PHP and PostgreSQL.
 snapshot() {
@@ -73,7 +98,7 @@ for path in paths:
     c.request("GET",path);r=c.getresponse();out[path]=[r.status,r.getheader("Location"),hashlib.sha256(r.read()).hexdigest()];c.close()
     if path in manifest["routes"]: assert out[path][0]==manifest["routes"][path]["status"]
     if path in manifest["redirects"]: assert out[path][:2]==[manifest["redirects"][path]["status"],manifest["redirects"][path]["location"]]
-assert out["/"][0]==200 and out["/news/guard-private"][0]==404 and out["/manifest.json"][0]==404 and out["/fixtures/kern-sample.png"][0]==200
+assert out["/"][0]==200 and out["/news/guard-private"][0]==404 and out["/manifest.json"][0]==404
 print(json.dumps(out,sort_keys=True))
 PY
 }

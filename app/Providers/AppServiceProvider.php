@@ -27,6 +27,10 @@ class AppServiceProvider extends ServiceProvider
         Gate::define('kern.publish-content', fn (User $user, stdClass $item): bool => $item->status==='active' && $user->kern_role==='publisher');
         Gate::define('kern.archive-content', fn (User $user, stdClass $item): bool => $item->status==='active' && $user->kern_role==='publisher');
         Gate::define('kern.publish-site', fn (User $user): bool => $user->kern_role==='publisher');
+        Gate::define('kern.view-theme',fn(User $user): bool => in_array($user->kern_role,['editor','publisher'],true)||(bool)$user->kern_layout_edit);
+        Gate::define('kern.view-layouts',fn(User $user): bool => $user->kern_role==='publisher'||(bool)$user->kern_layout_edit);
+        Gate::define('kern.edit-layouts',fn(User $user): bool => (bool)$user->kern_layout_edit);
+        Gate::define('kern.publish-layouts',fn(User $user): bool => $user->kern_role==='publisher');
         // Deliberately fixed page scope for the Phase 1 disposable site.
         // A production multi-page authorization model is a later phase.
         Gate::define('kern.view-page', fn (User $user, stdClass $page): bool => $page->id === Fixture::PAGE_ID && in_array($user->kern_role, ['editor', 'publisher'], true));

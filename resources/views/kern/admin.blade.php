@@ -8,7 +8,7 @@
     @vite('resources/js/kern/main.tsx')
 </head>
 <body>
-    <div id="kern-app" data-page-id="{{ $pageId ?? '' }}" data-content-id="{{ $contentId ?? '' }}">
+    <div id="kern-app" data-page-id="{{ $pageId ?? '' }}" data-content-id="{{ $contentId ?? '' }}" data-layout-kind="{{ $layoutKind ?? '' }}" data-layout-id="{{ $layoutId ?? '' }}" data-layout-directory="{{ !empty($layoutDirectory) ? '1' : '' }}">
         <p role="status">Opening the editor…</p>
     </div>
     <form method="post" action="{{ route('logout') }}" class="kern-session-actions">

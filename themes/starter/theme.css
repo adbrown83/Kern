@@ -22,3 +22,112 @@
 .kern-content :where(p,h2,h3,h4,figure) {margin-block:var(--kern-space-2)}
 .kern-content :where(img) {display:block;max-width:100%;height:auto}
 .kern-content :where(.wp-block-group) {margin-block:var(--kern-space-3)}
+
+/* The curated block subset is authored here once for public HTML and the editor
+   canvas. These are Kern layout rules, not a copy of WordPress global styles. */
+body:has(.kern-content) {
+  margin:0;
+}
+.kern-content {
+  box-sizing:border-box;
+  width:100%;
+  padding-inline:var(--kern-space-2);
+  overflow-wrap:anywhere;
+}
+.kern-content .wp-block-heading {
+  font-family:var(--kern-font-heading);
+  line-height:1.25;
+}
+.kern-content .wp-block-group {
+  min-width:0;
+}
+.kern-content .wp-block-columns {
+  display:flex;
+  flex-wrap:nowrap;
+  align-items:flex-start;
+  gap:var(--kern-space-3);
+  margin-block:var(--kern-space-3);
+}
+.kern-content .wp-block-column {
+  box-sizing:border-box;
+  min-width:0;
+  flex-grow:1;
+  flex-shrink:1;
+  flex-basis:0;
+}
+.kern-content .wp-block-column > :first-child {
+  margin-block-start:0;
+}
+.kern-content .wp-block-column > :last-child {
+  margin-block-end:0;
+}
+.kern-content .wp-block-buttons {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:var(--kern-space-2);
+  margin-block:var(--kern-space-2);
+}
+.kern-content .wp-block-button {
+  min-width:0;
+}
+.kern-content .wp-block-button__link {
+  box-sizing:border-box;
+  display:inline-block;
+  padding:.625rem 1rem;
+  border:1px solid var(--kern-color-text);
+  border-radius:.25rem;
+  background:var(--kern-color-text);
+  color:var(--kern-color-background);
+  text-decoration:none;
+  font:inherit;
+  line-height:1.35;
+  overflow-wrap:anywhere;
+}
+.kern-content .wp-block-button__link:focus-visible {
+  outline:2px solid var(--kern-color-text);
+  outline-offset:3px;
+}
+.kern-content :is(ul,ol).wp-block-list {
+  margin-block:var(--kern-space-2);
+  padding-inline-start:1.5rem;
+}
+.kern-content ul.wp-block-list {list-style:disc}
+.kern-content ol.wp-block-list {list-style:decimal}
+.kern-content .wp-block-list .wp-block-list {margin-block:.25rem}
+.kern-content .wp-block-quote {
+  margin:var(--kern-space-3) 0;
+  padding-inline-start:var(--kern-space-2);
+  border-inline-start:3px solid currentColor;
+}
+.kern-content .wp-block-quote cite {
+  display:block;
+  font-size:.875em;
+  font-style:normal;
+}
+.kern-content .wp-block-image {
+  margin:var(--kern-space-2) 0;
+}
+.kern-content .wp-block-image img {
+  display:block;
+  max-width:100%;
+  height:auto;
+}
+.kern-content .wp-block-separator {
+  border:0;
+  border-block-start:1px solid currentColor;
+  margin:var(--kern-space-3) auto;
+  width:100%;
+}
+.kern-content .wp-block-spacer {
+  display:block;
+  clear:both;
+}
+@media (max-width: 781px) {
+  .kern-content .wp-block-columns {
+    flex-wrap:wrap;
+  }
+  .kern-content .wp-block-column {
+    flex-basis:100% !important;
+  }
+}
