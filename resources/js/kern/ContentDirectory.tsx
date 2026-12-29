@@ -132,6 +132,7 @@ export function ContentList({directory:initial,initialQuery,create,onCreated,lat
   const shownColumns=[...coreColumns.slice(0,3),...(descriptor?optionalColumns(descriptor).filter(c=>columns.includes(c.key)):[]),coreColumns[3]];
   const href=directoryHref(query);
 
+  useEffect(()=>{if(!canPublishContent&&!canPublishLayouts&&basket.refs.length)basket.clear();},[canPublishContent,canPublishLayouts]);
   useEffect(()=>{if(headerCheckbox.current)headerCheckbox.current.indeterminate=somePageSelected;},[somePageSelected]);
   useEffect(()=>{window.history.replaceState(null,'',directoryHref(initialQuery));restoreScroll(initialQuery);
     const onBack=()=>{const next=parseDirectoryQuery(window.location.search);void navigate(next,false);};
@@ -228,8 +229,8 @@ export function ContentList({directory:initial,initialQuery,create,onCreated,lat
       </form>
     </div>
     {notice&&<p role="status" className="studio-status-text">{notice}</p>}
-    <BasketBanner basket={basket} shownKeys={rows.map(x=>x.id)} disabled={loading||!!loadError||resolving}
-      onReview={()=>void openPublish(null)} onArchive={()=>void openSelectedArchive()}/>
+    {(canPublishContent||canPublishLayouts)&&<BasketBanner basket={basket} shownKeys={rows.map(x=>x.id)} disabled={loading||!!loadError||resolving}
+      onReview={()=>void openPublish(null)} onArchive={()=>void openSelectedArchive()}/>}
     {resolving&&<p role="status" className="studio-status-text">Verifying exact selected revisions…</p>}
     <PublishSelection latest={latest} canPublishContent={canPublishContent} canPublishLayouts={canPublishLayouts}
       review={review} onCloseReview={()=>setReview(null)} onPublished={()=>void published()} publish={publishSite} reconcile={reconcileSite}/>

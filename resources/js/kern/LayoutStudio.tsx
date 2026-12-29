@@ -23,6 +23,7 @@ export function LayoutList({directory,types,latest}:{
   directory:LayoutDirectory;types:ContentTypeDescriptor[];latest:SiteReceipt|null|undefined}){
   const theme=directory.theme,entries=directory.entries,basket=useReviewBasket();
   const [review,setReview]=useState<PublicationReview|null>(null),[checking,setChecking]=useState(false),[reviewError,setReviewError]=useState('');
+  useEffect(()=>{if(!theme.capabilities.can_publish_layouts&&basket.refs.length)basket.clear();},[theme.capabilities.can_publish_layouts]);
   async function reviewBasket(){if(checking||!basket.refs.length)return;setChecking(true);setReviewError('');
     try{const result=await resolveBasket(basket.refs,latest,theme.theme_version);if(result.unauthorized.length)basket.remove(result.unauthorized);setReview(result.review);}
     catch{setReviewError('Could not verify the selected exact revisions. Retry before publishing.');}
@@ -33,8 +34,8 @@ export function LayoutList({directory,types,latest}:{
     <div className="studio-heading-row"><div><h1>Layouts</h1><p>Developer-defined templates and shared parts. Overrides are saved as drafts, not live changes.</p></div>
       <LayoutVersionPicker theme={theme} onSelect={version=>window.location.assign('/admin/layouts?theme_version='+encodeURIComponent(version))}/></div>
     {theme.available_versions&&theme.available_versions.length>1&&<p className="studio-status-text">Review a specific theme version; selecting a version does not activate it.</p>}
-    <BasketBanner basket={basket} shownKeys={entries.map(x=>x.kind+':'+x.id)} disabled={checking}
-      onReview={()=>void reviewBasket()}/>
+    {theme.capabilities.can_publish_layouts&&<BasketBanner basket={basket} shownKeys={entries.map(x=>x.kind+':'+x.id)} disabled={checking}
+      onReview={()=>void reviewBasket()}/>}
     {checking&&<p role="status">Verifying exact selected revisions…</p>}{reviewError&&<p role="alert">{reviewError}</p>}
     <PublishSelection latest={latest} canPublishContent={theme.capabilities.can_publish_layouts} canPublishLayouts={theme.capabilities.can_publish_layouts}
       review={review} onCloseReview={()=>setReview(null)} onPublished={()=>{basket.clear();window.location.reload();}} publish={publishSite} reconcile={reconcileSite}/>

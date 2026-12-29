@@ -13,6 +13,7 @@ export type BasketRef =
   | {kind:'content';id:string;type:ContentType;revision_id:string;intent:'publish'|'remove'|'archive-only'}
   | {kind:'layout';id:string;layoutKind:LayoutKind;revision_id:string;themeVersion:string};
 const STORAGE='kern-studio-review-basket-v1';
+const LIMIT=100;
 export const basketKey=(r:BasketRef)=>r.kind==='content'?r.id:r.layoutKind+':'+r.id;
 export const contentRef=(r:ContentRow):BasketRef=>({kind:'content',id:r.id,type:r.type,revision_id:r.draft_revision_id,
   intent:r.status==='archived'?'remove':r.capabilities.can_publish&&r.draft_revision_id!==r.published_revision_id?'publish':'archive-only'});
@@ -27,29 +28,31 @@ const valid=(x:unknown):x is BasketRef=>{
 };
 function load():BasketRef[]{try{
   const value:unknown=JSON.parse(sessionStorage.getItem(STORAGE)??'[]');
-  if(!Array.isArray(value)||value.length>1000||!value.every(valid)||new Set(value.map(basketKey)).size!==value.length)return [];
-  return value;
+  if(!Array.isArray(value)||value.length>LIMIT||!value.every(valid)||new Set(value.map(basketKey)).size!==value.length)return [];
+  return value.map(r=>r.kind==='content'?{kind:'content',id:r.id,type:r.type,revision_id:r.revision_id,intent:r.intent}:
+    {kind:'layout',layoutKind:r.layoutKind,id:r.id,revision_id:r.revision_id,themeVersion:r.themeVersion});
 }catch{return [];}}
 function persist(value:BasketRef[]){try{sessionStorage.setItem(STORAGE,JSON.stringify(value));}catch{}}
 export function clearStoredBasket(){try{sessionStorage.removeItem(STORAGE);}catch{}}
 export function useReviewBasket(){
   const [refs,setRefs]=useState(load);
   const [labels,setLabels]=useState<Record<string,string>>({});
+  const [limitError,setLimitError]=useState('');
   function update(fn:(old:BasketRef[])=>BasketRef[]){setRefs(old=>{const next=fn(old);persist(next);return next;});}
   function toggle(ref:BasketRef,label:string){
-    const key=basketKey(ref);setLabels(old=>({...old,[key]:label}));
+    const key=basketKey(ref);if(!refs.some(x=>basketKey(x)===key)&&refs.length>=LIMIT){setLimitError('Select up to 100 exact changes per release. Remove a selection before adding another.');return;}setLimitError('');setLabels(old=>({...old,[key]:label}));
     update(old=>old.some(x=>basketKey(x)===key)?old.filter(x=>basketKey(x)!==key):[...old,ref]);
   }
   function toggleAll(items:{ref:BasketRef;label:string}[]){
-    const keys=new Set(items.map(x=>basketKey(x.ref)));setLabels(old=>({...old,...Object.fromEntries(items.map(x=>[basketKey(x.ref),x.label]))}));
+    const keys=new Set(items.map(x=>basketKey(x.ref)));const additions=items.filter(x=>!refs.some(y=>basketKey(y)===basketKey(x.ref))).length;if(refs.length+additions>LIMIT){setLimitError('Selecting this page would exceed 100 changes. Select fewer individual items.');return;}setLimitError('');setLabels(old=>({...old,...Object.fromEntries(items.map(x=>[basketKey(x.ref),x.label]))}));
     update(old=>items.every(x=>old.some(y=>basketKey(y)===basketKey(x.ref)))?old.filter(x=>!keys.has(basketKey(x))):
       [...old,...items.filter(x=>!old.some(y=>basketKey(y)===basketKey(x.ref))).map(x=>x.ref)]);
   }
-  function remove(keys:string[]){update(old=>old.filter(x=>!keys.includes(basketKey(x))));}
-  function clear(){clearStoredBasket();setRefs([]);setLabels({});}
+  function remove(keys:string[]){setLimitError('');update(old=>old.filter(x=>!keys.includes(basketKey(x))));}
+  function clear(){setLimitError('');clearStoredBasket();setRefs([]);setLabels({});}
   useEffect(()=>{const logout=(e:Event)=>{if(e.target instanceof HTMLFormElement&&new URL(e.target.action,location.href).pathname==='/logout')clearStoredBasket();};
     document.addEventListener('submit',logout,true);return()=>document.removeEventListener('submit',logout,true);},[]);
-  return {refs,labels,toggle,toggleAll,remove,clear,has:(key:string)=>refs.some(x=>basketKey(x)===key)};
+  return {refs,labels,limitError,toggle,toggleAll,remove,clear,has:(key:string)=>refs.some(x=>basketKey(x)===key)};
 }
 export type ReviewBasket=ReturnType<typeof useReviewBasket>;
 function refType(r:BasketRef){return r.kind==='content'?labelFor[r.type].many:'Layouts';}
@@ -60,6 +63,7 @@ export function BasketBanner({basket,onReview,onArchive,disabled,shownKeys=[]}:{
   return <div className="studio-selection-banner" aria-label="Review basket">
     <p role="status">{basket.refs.length} selected{basket.refs.length!==onPage?' · '+(basket.refs.length-onPage)+' off this page':''}</p>
     <span className="studio-status-text">{types.join(' · ')}</span>
+    {basket.limitError&&<p role="alert" className="studio-error-text">{basket.limitError}</p>}
     <button className="studio-button" type="button" disabled={disabled} onClick={onReview}>Review selected changes</button>
     {onArchive&&<button className="studio-button" type="button" disabled={disabled||basket.refs.some(x=>x.kind==='layout'||x.intent==='remove')} onClick={onArchive}>Archive selected…</button>}
     <button className="studio-button studio-secondary" type="button" disabled={disabled} onClick={basket.clear}>Clear selection</button>
