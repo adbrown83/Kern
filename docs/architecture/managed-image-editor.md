@@ -1,0 +1,47 @@
+# Phase 2B-a managed Image editor (first gate)
+
+Normal content-body Image editing uses the pinned stock Gutenberg Image block.
+The Frame media dialog and native file upload call Kern's authenticated media
+API. The exact immutable primary URL and numeric attachment ID are saved as
+stock Gutenberg markup; each use owns its alternative text or the native
+explicit decorative flag. Existing fixture references remain readable; no
+normal library entry is fabricated for them. A server-side asset-map denial
+cannot be resolved by the editor unless the asset is actually available.
+
+The three direct package declarations expose existing locked transitive
+versions only: api-fetch 8.4.1, core-data 9.4.1, hooks 5.4.1. The attachment
+store config and api-fetch middleware permit only a single read-only
+attachment lookup mapped to Kern's same-origin media item endpoint; all
+other WordPress API requests fail locally. No WordPress runtime or remote
+fetch adapter is present. Missing/unavailable attachments retain their
+original reference. The managed picker is opt-in for typed content only,
+not layout overrides or legacy editor. External URL entry, image drops
+and image HTML paste are rejected; arbitrary custom image attributes,
+caption, link, resize, crop/focal and aspect-ratio editing are deferred.
+
+## Native browser checks
+
+Run from a disposable checkout with the pinned package lock and a local
+Chromium/Playwright browser (see other Quill editor harness scripts). Build
+tests/quill-editor using its Vite config, stage the repository synthetic
+PNG under both fixtures/kern-sample.png and its exact immutable primary
+media path under the harness dist directory, serve that directory only
+on loopback, then run tests/quill-editor/managed-image-acceptance.cjs with
+the same QUILL_EDITOR_ORIGIN, QUILL_PLAYWRIGHT_MODULE and
+QUILL_CHROMIUM_PATH setup as browser-acceptance.cjs.
+
+The harness exercises six groups of real native browser behavior against
+a mocked local media API: slash insert/stock Media Library/Frame chooser,
+contextual alt editing and blank/zero-width-only rejection, native
+decorative flag and exact reopen, stock Replace, single multipart CSRF
+stock Upload, and remote image drop/paste denial. It checks exact
+canonical fixture bytes and no WordPress/third-party HTTP or browser
+errors. The fixtures are actual pinned package serialization, not
+invented HTML. Backend upload verification, authorization, media
+normalization/retirement, public rendition output and integrated
+editor-to-public publication must pass the independent application gate.
+
+No gallery, SVG, animation, video, files, layout image uploads or remote
+URL handling is claimed. This first gate does not claim native image
+caption/focal/crop/aspect-ratio/resize or responsive edit/public parity;
+a second scoped media gate must address these explicitly.

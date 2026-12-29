@@ -41,7 +41,7 @@ const entryId=query.get('entry')??'header';
 const key='quill-phase2-fixture:'+mode;
 const defaults:Record<string,string>={
   expanded:expandedFixtureMarkup(),phase1:fixtureMarkup(),emptyParagraph:emptyParagraphMarkup(),
-  emptyDocument:'',equalColumns:equalColumnsMarkup(),layout:layoutFixtureMarkup(),part:partFixtureMarkup(),context:fixtureMarkup(),badContext:fixtureMarkup(),badStyle:fixtureMarkup(),actualPress:expandedFixtureMarkup(),
+  managedImage:emptyParagraphMarkup(),emptyDocument:'',equalColumns:equalColumnsMarkup(),layout:layoutFixtureMarkup(),part:partFixtureMarkup(),context:fixtureMarkup(),badContext:fixtureMarkup(),badStyle:fixtureMarkup(),actualPress:expandedFixtureMarkup(),
 };
 const load=()=>localStorage.getItem(key)??defaults[mode]??defaults.expanded;
 const cssFixture=`.kern-content {font-family: Georgia, serif; color:#244a36;background:#faf9f3;max-width:42rem;margin-inline:auto;line-height:1.5}.kern-content p{margin-block:1.125rem}.kern-content h2{font-size:1.75rem}.kern-site-header,.kern-site-footer{background:#eef1e6}.kern-site-header nav ul{display:flex;gap:1rem;list-style:none;padding:0}@media(max-width:480px){.kern-content{max-width:100%;font-size:15px}.kern-site-header nav ul{display:block}}`;
@@ -77,7 +77,7 @@ function Harness(){
       <button type="button" onClick={()=>setOverrideContext(badCtx)}>Use invalid fragment</button>
       <button type="button" onClick={()=>setOverrideContext(ctx)}>Restore verified context</button></>}
     <p id="harness-status" role="status">{ready?'Editor ready':'Editor not ready'} / {invalid?'Invalid':'Valid'} / {dirtyBody===saved?'Clean':'Dirty'}</p>
-    <FixtureEditor key={mount} initialMarkup={initial} mode={editorMode} layoutFields={layoutFields} layoutParts={layoutParts} layoutEntryId={sourceContract?.layoutEntryId??(mode==='part'?entryId:undefined)} siteContext={overrideContext??(mode==='actualPress'?(window as unknown as {__quillPressContext?:SiteEditorContext}).__quillPressContext:mode==='context'||mode==='layout'||mode==='part'?ctx:mode==='badContext'?badCtx:mode==='badStyle'?badStyle:undefined)} onPersistentMarkupChange={setDirtyBody} onReady={markReady} onInvalidBlocks={setInvalid} onContextValidity={setContextValid}/>
+    <FixtureEditor key={mount} initialMarkup={initial} enableManagedMedia={mode==='managedImage'} mode={editorMode} layoutFields={layoutFields} layoutParts={layoutParts} layoutEntryId={sourceContract?.layoutEntryId??(mode==='part'?entryId:undefined)} siteContext={overrideContext??(mode==='actualPress'?(window as unknown as {__quillPressContext?:SiteEditorContext}).__quillPressContext:mode==='context'||mode==='layout'||mode==='part'?ctx:mode==='badContext'?badCtx:mode==='badStyle'?badStyle:undefined)} onPersistentMarkupChange={setDirtyBody} onReady={markReady} onInvalidBlocks={setInvalid} onContextValidity={setContextValid}/>
     <label htmlFor="canonical">Working canonical body</label><textarea id="canonical" readOnly value={dirtyBody} rows={6}/>
   </div>;
 }
@@ -89,6 +89,7 @@ Object.assign(window,{quillAcceptance:{
     ...keys.map(key=>createBlock('kern/field',{key})),
     createBlock('kern/content'),createBlock('core/paragraph',{content:'Developer-defined layout note.'}),createBlock('kern/part',{id:'footer'})
   ]),
+  nativeImageMarkup:(attrs:Record<string,unknown>)=>serialize([createBlock('core/image',attrs)]),
   inspectContract:(markup:string,contract:Parameters<typeof inspectMarkup>[1])=>{const r=inspectMarkup(markup,contract);return {isValid:r.isValid,issue:r.issue,serialized:r.serialized}},
   inspectLayout:(markup:string,kind:'content'|'template'|'part')=>{const r=inspectMarkup(markup,{mode:kind,layoutFields,layoutParts,layoutEntryId:kind==='part'?'header':undefined});return {isValid:r.isValid,issue:r.issue,serialized:r.serialized}},
   inspectContext:(value:SiteEditorContext)=>protectedContext(value).issue,
