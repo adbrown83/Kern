@@ -58,24 +58,51 @@ final class BlockRenderer
      *
      * @return array{fragment:string,html:string,stylesheet_path:string}
      */
-    public function renderDocument(string $title, string $canonicalBody, array $approvedMediaMap, string $trustedThemeCss): array
+    public function renderDocument(string $title, string $canonicalBody, array $approvedMediaMap, string $trustedThemeCss, ?SitePageContext $site = null): array
     {
         $fragment = $this->render($canonicalBody, $approvedMediaMap);
-        if (!preg_match('//u', $title) || strlen($title) > 250 || preg_match('/[\\x00-\\x1F\\x7F]/', $title)) {
+        if (!preg_match('//u', $title) || strlen($title) > 250 || preg_match('/[\x00-\x1F\x7F]/', $title)) {
             $this->invalid('invalid_title', 'Invalid page title.');
         }
         $stylesheet = self::stylesheetPath($trustedThemeCss);
         $safeTitle = $this->escape($title);
-        $html = "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
+        $lang = $site === null ? 'en' : $this->escape($site->locale);
+        $metadata = '';
+        $header = '';
+        $mainAttributes = 'class="kern-content"';
+        if ($site !== null) {
+            if ($site->description !== null) {
+                $metadata .= '<meta name="description" content="'.$this->escape($site->description)."\">\n";
+            }
+            if ($site->noindex) {
+                $metadata .= "<meta name=\"robots\" content=\"noindex,follow\">\n";
+            }
+            if ($site->canonicalPath !== null) {
+                $metadata .= '<link rel="canonical" href="'.$this->escape($site->origin.$site->canonicalPath)."\">\n";
+            }
+            $header = '<a href="#kern-content">Skip to content</a><header class="kern-site-header"><a href="/">'.$this->escape($site->siteTitle).'</a>';
+            if ($site->navigation !== []) {
+                $header .= '<nav aria-label="Primary"><ul>';
+                foreach ($site->navigation as $entry) {
+                    $header .= '<li><a href="'.$this->escape($entry['path']).'"'
+                        .($entry['path'] === $site->path ? ' aria-current="page"' : '')
+                        .'>'.$this->escape($entry['label']).'</a></li>';
+                }
+                $header .= '</ul></nav>';
+            }
+            $header .= "</header>\n";
+            $mainAttributes = 'id="kern-content" class="kern-content"';
+        }
+        $html = "<!doctype html>\n<html lang=\"".$lang."\">\n<head>\n<meta charset=\"utf-8\">\n"
             ."<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>".$safeTitle."</title>\n"
-            ."<link rel=\"stylesheet\" href=\"".$stylesheet."\">\n</head>\n"
-            ."<body><main class=\"kern-content\">\n".$fragment."</main></body>\n</html>\n";
+            .$metadata."<link rel=\"stylesheet\" href=\"".$stylesheet."\">\n</head>\n"
+            ."<body>".$header."<main ".$mainAttributes.">\n".$fragment."</main></body>\n</html>\n";
         return ['fragment' => $fragment, 'html' => $html, 'stylesheet_path' => $stylesheet];
     }
 
-    public function renderPage(string $title, string $canonicalBody, array $approvedMediaMap, string $trustedThemeCss): string
+    public function renderPage(string $title, string $canonicalBody, array $approvedMediaMap, string $trustedThemeCss, ?SitePageContext $site = null): string
     {
-        return $this->renderDocument($title, $canonicalBody, $approvedMediaMap, $trustedThemeCss)['html'];
+        return $this->renderDocument($title, $canonicalBody, $approvedMediaMap, $trustedThemeCss, $site)['html'];
     }
 
     public static function stylesheetPath(string $trustedThemeCss): string
