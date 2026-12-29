@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { BlockCanvas, BlockEditorProvider, BlockList } from '@wordpress/block-editor';
 import { SlotFillProvider } from '@wordpress/components';
 import { createBlock, parse, serialize } from '@wordpress/blocks';
@@ -17,6 +17,7 @@ export type FixtureEditorProps = LayoutContract & {
   onPersistentMarkupChange: (markup: string) => void;
   onReady?: () => void;
   onInvalidBlocks?: (invalid: boolean) => void;
+  onContextValidity?: (valid: boolean) => void;
   readOnly?: boolean;
 };
 
@@ -31,7 +32,7 @@ const settings = {
   // arbitrary design attributes in this deliberately constrained block set.
 };
 
-export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady, onInvalidBlocks, readOnly = false, mode='content',layoutFields,layoutParts,layoutEntryId,siteContext,layoutStylesheet }: FixtureEditorProps) {
+export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady, onInvalidBlocks, onContextValidity, readOnly = false, mode='content',layoutFields,layoutParts,layoutEntryId,siteContext,layoutStylesheet }: FixtureEditorProps) {
   const contract:LayoutContract={mode,layoutFields,layoutParts,layoutEntryId};
   const sourceStyle=mode==='content'?siteContext?.stylesheet:layoutStylesheet??siteContext?.stylesheet;
   const stylePath=sourceStyle?.path,styleHash=sourceStyle?.sha256,styleBytes=sourceStyle?.bytes;
@@ -59,6 +60,12 @@ export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady
   const [history,setHistory] = useState(()=>createHistory(initialMarkup));
   const historyRef=useRef(history);
   const ready=useRef(false);
+  // The containing typed editor may gate its publication affordance on the
+  // actual verified context. Save/edit and authorized exact preview are
+  // independent. Invalidate synchronously before paint on pending/new unsafe
+  // context; never treat fallback style/body as a successful context.
+  const contextValid=mode==='content'&&!readOnly&&initial.isValid&&!!context.sections&&checked&&approvedStyle.css!==null;
+  useLayoutEffect(()=>{onContextValidity?.(contextValid);},[contextValid,siteContext,onContextValidity]);
 
   useEffect(() => {
     onInvalidBlocks?.(!initial.isValid || initial.blocks.length===0);

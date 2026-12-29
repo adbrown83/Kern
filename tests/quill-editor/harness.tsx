@@ -60,6 +60,8 @@ function Harness(){
   const [mount,setMount]=useState(0);
   const [ready,setReady]=useState(false);
   const [invalid,setInvalid]=useState(false);
+  const [contextValid,setContextValid]=useState(false);
+  const [overrideContext,setOverrideContext]=useState<SiteEditorContext|undefined>(undefined);
   const markReady=useCallback(()=>setReady(true),[]);
   const save=()=>{if(ready&&!invalid){localStorage.setItem(key,dirtyBody);setSaved(dirtyBody)}};
   const reopen=()=>{const next=load();setReady(false);setInvalid(false);setInitial(next);setDirtyBody(next);setSaved(next);setMount(n=>n+1)};
@@ -67,8 +69,13 @@ function Harness(){
     <h1>Quill local acceptance (mock storage only)</h1>
     <button type="button" onClick={save} disabled={!ready||invalid||dirtyBody===saved}>Save fixture</button>
     <button type="button" onClick={reopen}>Reopen saved</button>
+    <button type="button" disabled={!contextValid}>Mock publish affordance</button>
+    <p id="context-validity">{contextValid?'Context verified':'Context unavailable or checking'}</p>
+    {mode==='context'&&<><button type="button" onClick={()=>setOverrideContext(badStyle)}>Use invalid stylesheet</button>
+      <button type="button" onClick={()=>setOverrideContext(badCtx)}>Use invalid fragment</button>
+      <button type="button" onClick={()=>setOverrideContext(ctx)}>Restore verified context</button></>}
     <p id="harness-status" role="status">{ready?'Editor ready':'Editor not ready'} / {invalid?'Invalid':'Valid'} / {dirtyBody===saved?'Clean':'Dirty'}</p>
-    <FixtureEditor key={mount} initialMarkup={initial} mode={editorMode} layoutFields={layoutFields} layoutParts={layoutParts} layoutEntryId={mode==='part'?entryId:undefined} siteContext={mode==='actualPress'?(window as unknown as {__quillPressContext?:SiteEditorContext}).__quillPressContext:mode==='context'||mode==='layout'||mode==='part'?ctx:mode==='badContext'?badCtx:mode==='badStyle'?badStyle:undefined} onPersistentMarkupChange={setDirtyBody} onReady={markReady} onInvalidBlocks={setInvalid}/>
+    <FixtureEditor key={mount} initialMarkup={initial} mode={editorMode} layoutFields={layoutFields} layoutParts={layoutParts} layoutEntryId={mode==='part'?entryId:undefined} siteContext={overrideContext??(mode==='actualPress'?(window as unknown as {__quillPressContext?:SiteEditorContext}).__quillPressContext:mode==='context'||mode==='layout'||mode==='part'?ctx:mode==='badContext'?badCtx:mode==='badStyle'?badStyle:undefined)} onPersistentMarkupChange={setDirtyBody} onReady={markReady} onInvalidBlocks={setInvalid} onContextValidity={setContextValid}/>
     <label htmlFor="canonical">Working canonical body</label><textarea id="canonical" readOnly value={dirtyBody} rows={6}/>
   </div>;
 }

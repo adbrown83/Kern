@@ -42,6 +42,26 @@ const key='quill-phase2-fixture:';
    }
    assert.equal(new URL(page.url()).searchParams.get('mode'),'context');
    check('Protected links cannot receive focus and real forward/backward keyboard traversal never enters protected layout or navigates away');
+   const mockPublish=page.getByRole('button',{name:'Mock publish affordance'});
+   assert.equal(await page.locator('#context-validity').innerText(),'Context verified');
+   assert.equal(await mockPublish.isDisabled(),false);
+   const contextOriginal=await body();
+   await page.getByRole('button',{name:'Use invalid stylesheet'}).click();
+   await page.getByText('The approved theme stylesheet could not be verified.',{exact:false}).waitFor();
+   assert.equal(await mockPublish.isDisabled(),true);assert.equal(await canvas.locator('[data-kern-protected]').count(),0);
+   assert.equal(await body(),contextOriginal);
+   const whileInvalid=canvas.locator('[data-type="core/paragraph"][contenteditable=true]').first();
+   await whileInvalid.click();await whileInvalid.press('End');await page.keyboard.insertText(' Draft despite unavailable context.');
+   const invalidEdited=await body();assert.ok(invalidEdited.includes('Draft despite unavailable context.'));
+   await save();assert.equal(await mockPublish.isDisabled(),true);
+   await page.getByRole('button',{name:'Use invalid fragment'}).click();
+   await page.getByText('Saved layout context could not be displayed safely.',{exact:false}).waitFor();
+   assert.equal(await mockPublish.isDisabled(),true);assert.equal(await body(),invalidEdited);
+   await page.getByRole('button',{name:'Restore verified context'}).click();
+   await canvas.locator('header[data-kern-protected]').waitFor();
+   await page.getByText('Context verified',{exact:true}).waitFor();
+   assert.equal(await mockPublish.isDisabled(),false);assert.equal(await body(),invalidEdited);
+   check('Actual context validity callback disables publishing on failed digest/fragment while preserving body/save, re-enables only after verified recovery');
    const p=canvas.locator('[data-type="core/paragraph"][contenteditable=true]').first();
    const initial=await body();await p.click();await p.press('End');await page.keyboard.insertText(' In context.');await save();
    const edited=await body();assert.ok(edited.includes('In context.'));assert.ok(!edited.includes('Protected site title'));
@@ -116,7 +136,8 @@ const key='quill-phase2-fixture:';
    await page.evaluate(([k,s])=>localStorage.setItem(k,s),[key+'layout',layout+'\n']);await open('layout');
    await page.getByText('This document cannot be edited safely.',{exact:false}).waitFor();assert.equal(await body(),layout+'\n');assert.equal(await page.getByRole('button',{name:'Save fixture'}).isDisabled(),true);
    check('Context-only placeholders rejected from content, incompatible fields/parts and missing/duplicate slots rejected, noncanonical layout source read-only without overwrite');
-   await open('badContext');await page.getByText('Saved layout context could not be displayed safely.',{exact:false}).waitFor();assert.equal(await canvas.locator('[data-kern-protected]').count(),0);assert.equal(await canvas.locator('[data-type="core/paragraph"]').count(),1);
+   await open('phase1');assert.equal(await page.getByRole('button',{name:'Mock publish affordance'}).isDisabled(),true);
+   await open('badContext');await page.getByText('Saved layout context could not be displayed safely.',{exact:false}).waitFor();assert.equal(await canvas.locator('[data-kern-protected]').count(),0);assert.equal(await canvas.locator('[data-type="core/paragraph"]').count(),1);assert.equal(await page.getByRole('button',{name:'Mock publish affordance'}).isDisabled(),true);
    await open('badStyle');await page.getByText('The approved theme stylesheet could not be verified.',{exact:false}).waitFor();assert.equal(await canvas.locator('[data-kern-protected]').count(),0);
    const verdict=await page.evaluate(async()=>{const c=window.quillAcceptance.siteContext;return [
      window.quillAcceptance.inspectContext({...c,header_html:'<header><script>alert(1)</script></header>'}),
