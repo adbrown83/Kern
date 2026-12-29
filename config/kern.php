@@ -26,5 +26,7 @@ return [
         'generic-remove-effective'=>env('KERN_TEST_THEME_GENERIC_REMOVE_EFFECTIVE_ROOT'),
         'generic-remove-race'=>env('KERN_TEST_THEME_GENERIC_REMOVE_RACE_ROOT'),
     ],
+    // Absolute reviewed local decoder executable; never a request parameter.
+    'media_magick_binary' => env('KERN_MAGICK_BINARY','/usr/bin/magick'),
     'release_root' => env('KERN_RELEASE_ROOT', storage_path('app/kern-releases')),
 ];
