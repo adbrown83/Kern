@@ -1,0 +1,206 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Domain\Content\ContentTypes;
+use App\Domain\Content\DocumentValidator;
+use App\Domain\Content\Fixture;
+use App\Domain\Content\RouteRegistry;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use stdClass;
+
+final class KernContentController extends Controller
+{
+    public const EMPTY_BODY = "<!-- wp:paragraph -->\n<p></p>\n<!-- /wp:paragraph -->";
+
+    public function types(): JsonResponse
+    {
+        Gate::authorize('kern.list-content');
+        return response()->json(['types'=>ContentTypes::descriptors()]);
+    }
+
+    public function index(Request $request): JsonResponse
+    {
+        Gate::authorize('kern.list-content');
+        $input = $request->validate(['type'=>['sometimes','string','in:'.implode(',',ContentTypes::types())], 'status'=>['sometimes','in:active,archived']]);
+        $query=DB::table('content_items as i')->join('content_revisions as r','i.draft_revision_id','=','r.id')
+            ->select('i.*','r.title','r.path')->orderBy('r.path')->orderBy('i.id');
+        if (isset($input['type'])) $query->where('i.type',$input['type']);
+        if (isset($input['status'])) $query->where('i.status',$input['status']);
+        $items=$query->limit(1000)->get()->map(fn ($row)=>[
+            'id'=>$row->id,'type'=>$row->type,'title'=>$row->title,'path'=>$row->path,'locale'=>$row->locale,'status'=>$row->status,
+            'draft_revision_id'=>$row->draft_revision_id,'published_revision_id'=>$row->published_revision_id,
+            'updated_at'=>$row->updated_at,'capabilities'=>$this->capabilities($row),
+        ])->all();
+        return response()->json(['items'=>$items,'types'=>ContentTypes::descriptors(),'capabilities'=>['can_create'=>Gate::allows('kern.create-content')]]);
+    }
+
+    public function show(string $page): JsonResponse
+    {
+        $item=$this->item($page);
+        Gate::authorize('kern.view-content',$item);
+        return response()->json($this->resource($item));
+    }
+
+    public function create(Request $request, DocumentValidator $validator): JsonResponse
+    {
+        Gate::authorize('kern.create-content');
+        $data=$this->validateDocument($request, $validator, true);
+        return DB::transaction(function () use($data,$request): JsonResponse {
+            RouteRegistry::lock();
+            $id=(string)Str::uuid();
+            DB::table('content_items')->insert([
+                'id'=>$id,'slug'=>$this->slug($data['path']),'type'=>$data['type'],'locale'=>'en',
+                'translation_group_id'=>$id,'status'=>'active','created_at'=>now(),'updated_at'=>now(),
+            ]);
+            RouteRegistry::reserve($id,$data['path'],null,null);
+            $revision=$this->insertRevision($id,$request->user()->id,$data);
+            DB::table('content_items')->where('id',$id)->update(['draft_revision_id'=>$revision]);
+            return response()->json($this->resource($this->item($id)),201);
+        });
+    }
+
+    public function save(Request $request, string $page, DocumentValidator $validator): JsonResponse
+    {
+        $item=$this->item($page);
+        Gate::authorize('kern.edit-content',$item);
+        $data=$this->validateDocument($request,$validator,false,$item);
+        return DB::transaction(function () use($page,$request,$data): JsonResponse {
+            RouteRegistry::lock();
+            $item=$this->item($page,true);
+            Gate::authorize('kern.edit-content',$item);
+            if ($item->draft_revision_id!==strtolower($data['base_revision_id'])) return $this->conflict($item);
+            $previous=$this->revision($item,$item->draft_revision_id);
+            $published=$item->published_revision_id ? $this->revision($item,$item->published_revision_id)->path : null;
+            // A system fallback is an ordinary editable page, not a mutable route.
+            if ($previous->path==='/404' && $data['path']!=='/404') {
+                throw ValidationException::withMessages(['path'=>'The 404 fallback route is fixed.']);
+            }
+            RouteRegistry::reserve($page,$data['path'],$previous->path,$published);
+            $revision=$this->insertRevision($page,$request->user()->id,$data);
+            DB::table('content_items')->where('id',$page)->update([
+                'draft_revision_id'=>$revision,'slug'=>$this->slug($data['path']),'updated_at'=>now(),
+            ]);
+            return response()->json($this->resource($this->item($page)),201);
+        });
+    }
+
+    public function history(string $page): JsonResponse
+    {
+        $item=$this->item($page);
+        Gate::authorize('kern.view-content',$item);
+        $rows=DB::table('content_revisions')->where('item_id',$page)->orderByDesc('created_at')->orderByDesc('id')->limit(100)
+            ->get(['id','title','path','contract_version','schema_version','created_at'])
+            ->map(fn ($row)=>(array)$row)->all();
+        return response()->json(['revisions'=>$rows]);
+    }
+
+    public function readRevision(string $page, string $revision): JsonResponse
+    {
+        $item=$this->item($page); Gate::authorize('kern.view-content',$item);
+        $row=$this->revision($item,$revision);
+        return response()->json($this->revisionResource($row));
+    }
+
+    public function archive(Request $request,string $page): JsonResponse
+    {
+        $item=$this->item($page); Gate::authorize('kern.archive-content',$item);
+        $data=$request->validate(['base_revision_id'=>['required','uuid']]);
+        return DB::transaction(function () use($page,$data): JsonResponse {
+            RouteRegistry::lock(); $item=$this->item($page,true);
+            Gate::authorize('kern.archive-content',$item);
+            if ($item->draft_revision_id!==strtolower($data['base_revision_id'])) return $this->conflict($item);
+            $revision=$this->revision($item,$item->draft_revision_id);
+            if (in_array($revision->path,['/','/404'],true)) throw ValidationException::withMessages(['status'=>'The homepage and 404 fallback cannot be archived.']);
+            DB::table('content_items')->where('id',$page)->update(['status'=>'archived','updated_at'=>now()]);
+            // Request editorial archive only. Publication explicitly removes it
+            // from the new frozen snapshot, never silently changes live bytes.
+            return response()->json($this->resource($this->item($page)));
+        });
+    }
+
+    private function validateDocument(Request $request, DocumentValidator $validator, bool $create, ?stdClass $item=null): array
+    {
+        if ($create && ($request->input('body')===null || $request->input('body')==='')) $request->merge(['body'=>self::EMPTY_BODY]);
+        $data=$request->validate([
+            'type'=>$create?['required','string','in:'.implode(',',ContentTypes::types())]:['prohibited'],
+            'title'=>['required','string','max:250'],'body'=>['required','string','max:131072'],
+            'contract_version'=>['required','integer','in:1'],'path'=>['required','string','max:500'],
+            'fields'=>['present','array'],'seo'=>['sometimes','array'],
+            'base_revision_id'=>$create?['prohibited']:['required','uuid'],
+        ]);
+        if (strlen($data['body'])>131072 || !mb_check_encoding($data['body'],'UTF-8')) throw ValidationException::withMessages(['body'=>'Body must be valid UTF-8 and at most 128 KiB.']);
+        if (strlen($data['title'])>250 || preg_match('/[\x00-\x1F\x7F]/',$data['title'])) throw ValidationException::withMessages(['title'=>'Invalid title.']);
+        $isFallback=$item && $this->revision($item,$item->draft_revision_id)->path==='/404';
+        $data['path']=RouteRegistry::validatePath($data['path'],'path',(bool)$isFallback);
+        $data['type']=$data['type']??$item->type;
+        $data['fields']=ContentTypes::fields($data['type'],$data['fields']);
+        $data['seo']=ContentTypes::seo(array_filter($data['seo']??[],fn ($v)=>$v!==null && $v!==''));
+        $validator->validate($data['body']);
+        return $data;
+    }
+
+    private function insertRevision(string $id,int $author,array $data): string
+    {
+        $revision=(string)Str::uuid();
+        DB::table('content_revisions')->insert([
+            'id'=>$revision,'item_id'=>$id,'author_id'=>$author,'title'=>$data['title'],'body'=>$data['body'],
+            'contract_version'=>1,'path'=>$data['path'],'fields'=>json_encode((object)$data['fields'],JSON_THROW_ON_ERROR),
+            'seo'=>json_encode((object)$data['seo'],JSON_THROW_ON_ERROR),'schema_version'=>1,
+        ]);
+        return $revision;
+    }
+
+    private function resource(stdClass $item): array
+    {
+        $draft=$this->revision($item,$item->draft_revision_id);
+        return [
+            'id'=>$item->id,'title'=>$draft->title,'slug'=>$item->slug,'path'=>$draft->path,'type'=>$item->type,
+            'locale'=>$item->locale,'status'=>$item->status,'schema_version'=>(int)$draft->schema_version,
+            'fields'=>json_decode($draft->fields),'seo'=>json_decode($draft->seo),
+            'draft'=>$this->revisionResource($draft),
+            'published_revision_id'=>$item->published_revision_id,'capabilities'=>$this->capabilities($item),
+            'latest_publication'=>null,
+        ];
+    }
+
+    private function revisionResource(stdClass $revision): array
+    {
+        return ['id'=>$revision->id,'title'=>$revision->title,'path'=>$revision->path,'body'=>$revision->body,
+            'fields'=>json_decode($revision->fields),'seo'=>json_decode($revision->seo),
+            'contract_version'=>(int)$revision->contract_version,'schema_version'=>(int)$revision->schema_version];
+    }
+
+    private function item(string $id,bool $lock=false): stdClass
+    {
+        $query=DB::table('content_items')->where('id',strtolower($id));
+        $item=($lock?$query->lockForUpdate():$query)->first();
+        abort_if($item===null,404);
+        return $item;
+    }
+
+    private function revision(stdClass $item,string $revision): stdClass
+    {
+        $record=DB::table('content_revisions')->where('id',$revision)->where('item_id',$item->id)->first();
+        abort_if($record===null,404);
+        return $record;
+    }
+
+    private function conflict(stdClass $item): JsonResponse
+    {
+        return response()->json(['message'=>'A newer draft has been saved. Reopen it before saving again.','latest_revision_id'=>$item->draft_revision_id],409);
+    }
+
+    private function slug(string $path): string { return $path==='/'?'home':basename($path); }
+
+    private function capabilities(stdClass $item): array
+    {
+        return ['can_edit'=>Gate::allows('kern.edit-content',$item),'can_publish'=>Gate::allows('kern.publish-content',$item),
+            'can_archive'=>Gate::allows('kern.archive-content',$item)];
+    }
+}
