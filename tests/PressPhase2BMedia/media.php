@@ -16,9 +16,9 @@ function raster(string $file,?string $original,int $id): array {
     $path='/media/'.$original.'/'.$sha.'.'.$ext;
     return [$path,['id'=>$id,'width'=>$info[0],'height'=>$info[1],'mime'=>$info['mime'],'sha256'=>$sha,'original_sha256'=>$original],$bytes];
 }
-function image(string $path,int $id,string $alt='Synthetic raster'): string {
-    return '<!-- wp:image {"id":'.$id.',"sizeSlug":"full","linkDestination":"none"} -->'."\n".
-        '<figure class="wp-block-image size-full"><img src="'.$path.'" alt="'.htmlspecialchars($alt,ENT_QUOTES|ENT_HTML5,'UTF-8').'" class="wp-image-'.$id.'"/></figure>'."\n<!-- /wp:image -->";
+function image(string $path,int $id,string $alt='Synthetic raster',bool $decorative=false): string {
+    return '<!-- wp:image {"id":'.$id.',"sizeSlug":"full",'.($decorative?'"isDecorative":true':'"linkDestination":"none"').'} -->'."\n".
+        '<figure class="wp-block-image size-full"><img src="'.$path.'" alt="'.htmlspecialchars($alt,ENT_QUOTES|ENT_HTML5,'UTF-8').'" class="wp-image-'.$id.'"'.($decorative?' role="none"':'').'/></figure>'."\n<!-- /wp:image -->";
 }
 function textBody(string $v='Synthetic content'): string {return '<!-- wp:paragraph -->'."\n".'<p>'.$v.'</p>'."\n<!-- /wp:paragraph -->";}
 function item(string $id,string $path,string $body): array {return ['id'=>$id,'type'=>'page','revision_id'=>$id.'-r1','title'=>ucfirst($id),'path'=>$path,'body'=>$body,'contract_version'=>1,'fields'=>[],'locale'=>'en','seo'=>[]];}
@@ -36,17 +36,23 @@ $pngRecord['renditions']=$rows;$map[$png]=$pngRecord;$bytes[$png]=$pngBytes;
 $map=MediaAssetPolicy::normalize($map);MediaAssetPolicy::validateBytes($map,$bytes);
 check(count($map)===6,'three approved originals and exact three selected companion widths');
 $blocks=new BlockRenderer();$renderer=new ThemeRenderer($blocks);$planner=new SiteReleasePlanner($blocks);$theme=ThemePackage::load($repo.'/themes/starter');$css=ThemePackage::stylesheet($theme);
-$body=image($png,1,'Synthetic & safe <raster>')."\n\n".image($jpg,2)."\n\n".image($webp,3,'');
+$body=image($png,1,'Synthetic & safe <raster>')."\n\n".image($jpg,2)."\n\n".image($webp,3,'',true);
 $refs=$blocks->mediaReferences($body);
 check($refs===[['path'=>$png,'id'=>1],['path'=>$jpg,'id'=>2],['path'=>$webp,'id'=>3]],'strict references preserve stock IDs and selected primary path order');
 $fragment=$blocks->render($body,$map);
 check(str_contains($fragment,'srcset="'.$rows[0]['path'].' 320w, '.$rows[1]['path'].' 768w, '.$rows[2]['path'].' 1280w, '.$png.' 1600w"')&&str_contains($fragment,'width="1600" height="800"'),'generated deterministic responsive srcset and intrinsic dimensions');
-check(str_contains($fragment,'Synthetic &amp; safe &lt;raster&gt;')&&str_contains($fragment,'src="'.$webp.'" alt=""'),'contextual alt escaped, intentional decorative empty alt retained');
+check(str_contains($fragment,'Synthetic &amp; safe &lt;raster&gt;')&&str_contains($fragment,'src="'.$webp.'" alt="" class="wp-image-3" role="none"'),'contextual alt escaped, intentional decorative empty alt retained');
 check(count($blocks->mediaReferences(image($png,1)."\n\n".image($png,1)))===1,'same asset reference deduplicated');
 $invalidBodies=[
     'unregistered source scheme'=>str_replace($png,'https://example.invalid/raster.png',image($png,1)),
     'source traversal'=>str_replace($png,'/media/../raster.png',image($png,1)),
     'namespace slash ambiguity'=>str_replace($png,'/media//'.substr($png,7),image($png,1)),
+    'managed blank alt without decorative marker'=>image($png,1,''),
+    'managed invisible alt'=>image($png,1,"​"),
+    'decorative nonempty alt'=>image($png,1,'not decorative',true),
+    'decorative missing role'=>str_replace(' role="none"','',image($png,1,'',true)),
+    'normal role none'=>str_replace(' class="wp-image-1"',' class="wp-image-1" role="none"',image($png,1)),
+    'unapproved focal metadata'=>str_replace('"linkDestination":"none"','"linkDestination":"none","focalPoint":{"x":0.25,"y":0.75}',image($png,1)),
     'wrong class'=>str_replace('wp-image-1','wp-image-2',image($png,1)),
     'missing ID'=>str_replace(['"id":1,',' class="wp-image-1"'],'',image($png,1)),
     'editor injected srcset'=>str_replace(' class="wp-image-1"',' srcset="/untrusted.png 320w" class="wp-image-1"',image($png,1)),

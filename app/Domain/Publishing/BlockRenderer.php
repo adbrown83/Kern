@@ -504,7 +504,9 @@ final class BlockRenderer
 
     private function imageMarkup(array $attrs, string $html): array
     {
-        $this->onlyKeys($attrs, ['sizeSlug', 'linkDestination', 'id']);
+        $this->onlyKeys($attrs, ['sizeSlug', 'linkDestination', 'id','isDecorative']);
+        if (array_key_exists('isDecorative',$attrs)&&$attrs['isDecorative']!==true) $this->invalid('invalid_attributes','Decorative marker must be explicitly true when present.');
+        $decorative=($attrs['isDecorative']??false)===true;
         if (array_key_exists('sizeSlug', $attrs) && $attrs['sizeSlug'] !== 'full') {
             $this->invalid('invalid_attributes', 'Only the approved full image variant is supported.');
         }
@@ -521,7 +523,7 @@ final class BlockRenderer
         $figure = $this->readAttributes($m[1]);
         $img = $this->readAttributes($m[2]);
         $this->onlyKeys($figure, ['class']);
-        $this->onlyKeys($img, ['src', 'alt', 'class']);
+        $this->onlyKeys($img, ['src', 'alt', 'class','role']);
         $expectedClass = isset($attrs['sizeSlug']) ? 'wp-block-image size-full' : 'wp-block-image';
         if (($figure['class'] ?? null) !== $expectedClass) {
             $this->invalid('invalid_markup', 'Unexpected image class.');
@@ -540,6 +542,12 @@ final class BlockRenderer
         if (preg_match('/[\x00-\x1F\x7F]/', $img['alt']) || strlen($img['alt']) > 500) {
             $this->invalid('invalid_alt_text', 'Invalid contextual alt text.');
         }
+        if ($decorative) {
+            if ($img['alt']!==''||($img['role']??null)!=='none') $this->invalid('invalid_alt_text','Decorative images require empty alt and role none.');
+        } else {
+            if (array_key_exists('role',$img)) $this->invalid('invalid_markup','Unexpected image role.');
+            if (str_starts_with($src,'/media/')&&preg_match('/[^\s\p{Z}\p{Cf}]/u',$img['alt'])!==1) $this->invalid('invalid_alt_text','Supply meaningful contextual alt or explicitly mark the image decorative.');
+        }
         $id = $attrs['id'] ?? null;
         if (str_starts_with($src,'/media/') && (!MediaAssetPolicy::isRegistered($src)||$id===null)) {
             $this->invalid('invalid_media_id','Registered media requires its content-hashed path and numeric ID.');
@@ -550,7 +558,7 @@ final class BlockRenderer
         if ($id !== null && ($img['class'] ?? null) !== 'wp-image-'.$id) {
             $this->invalid('invalid_markup', 'Image-specific class must match the ID.');
         }
-        return ['path'=>$src,'id'=>$id,'alt'=>$img['alt'],'class'=>$expectedClass];
+        return ['path'=>$src,'id'=>$id,'alt'=>$img['alt'],'class'=>$expectedClass,'decorative'=>$decorative];
     }
 
     private function renderImage(array $attrs,string $html,array $media): string
@@ -589,7 +597,7 @@ final class BlockRenderer
             }
         }
         return '<figure class="'.$parsed['class'].'"><img src="'.$this->escape($src).'" alt="'.$this->escape($parsed['alt']).'"'
-            .($id === null ? '' : ' class="wp-image-'.$id.'"').$dimensions.$srcset."></figure>\n";
+            .($id === null ? '' : ' class="wp-image-'.$id.'"').($parsed['decorative']?' role="none"':'').$dimensions.$srcset."></figure>\n";
     }
 
     /** Parse only the already strictly matched stock double-quoted attributes. */
