@@ -82,9 +82,9 @@ const para=s=>'<!-- wp:paragraph -->\n<p>'+s+'</p>\n<!-- /wp:paragraph -->';
    const ctl=p.getByRole('region',{name:'Image content settings'}).getByRole('combobox',{name:'Aspect ratio',exact:true});
    await ctl.waitFor();await ctl.click();await p.getByRole('option',{name:label,exact:true}).click();
  }
- async function caption(p,scope,text){
+ async function caption(p,scope,text,isGallery=false){
    await p.getByRole('button',{name:'Add caption',exact:true}).click();
-   const cap=scope.locator('figcaption[contenteditable=true]').first();await cap.waitFor();await cap.click();await p.keyboard.type(text);
+   const cap=scope.locator(isGallery?'figcaption.blocks-gallery-caption[contenteditable=true]':'figcaption[contenteditable=true]').first();await cap.waitFor();await cap.click();await p.keyboard.type(text);
  }
  function canonical(body){
    const parent=body.match(/<!-- wp:gallery (\{[^\n]+\}) -->/);
@@ -134,9 +134,9 @@ const para=s=>'<!-- wp:paragraph -->\n<p>'+s+'</p>\n<!-- /wp:paragraph -->';
    const third=await selectChild(p,2);await ratio(p,'Square (1:1)');await settings.getByRole('radio',{name:'Cover',exact:true}).click();await number(p,settings,'Focal point left position',25);await number(p,settings,'Focal point top position',75);
    await p.getByLabel('Mark as decorative',{exact:true}).check();
    // Select parent and exercise actual bounded parent settings.
-   const parent=await selectParent(p);const columns=p.getByLabel('Columns',{exact:true});await columns.waitFor();await columns.fill('2');await columns.press('Tab');
-   const crop=p.getByLabel('Crop images to fit',{exact:true});await crop.waitFor();if(await crop.isChecked())await crop.uncheck();
-   await caption(p,parent,'Guard shared Gallery caption');
+   const parent=await selectParent(p);const gallerySettings=p.getByRole('region',{name:'Gallery settings',exact:true});await gallerySettings.waitFor();const columns=gallerySettings.getByRole('spinbutton',{name:'Columns',exact:true});await columns.waitFor();await columns.fill('2');await columns.press('Tab');
+   const crop=gallerySettings.getByLabel('Crop images to fit',{exact:true});await crop.waitFor();if(await crop.isChecked())await crop.uncheck();
+   await caption(p,parent,'Guard shared Gallery caption',true);
    // Prefer native directional mover, to prove authored child order actually
    // changes after insertion, independent from ordered picker.
    await selectChild(p,1);
