@@ -17,7 +17,7 @@ type FixtureEditorProps = {
   onPersistentMarkupChange:(markup:string)=>void;
   onReady:()=>void;
   onInvalidBlocks:(invalid:boolean)=>void;
-  readOnly:boolean;siteContext?:SiteEditorContext;onContextValidity?:(valid:boolean)=>void;enableManagedMedia?:boolean;
+  readOnly:boolean;siteContext?:SiteEditorContext;onContextValidity?:(valid:boolean)=>void;enableManagedMedia?:boolean;expectsGalleryStyle?:boolean;
 };
 type Props = {
   initialPage:PageRecord;
@@ -211,7 +211,7 @@ export function AdminPage(props:Props) {
   const bodyEditor=<section aria-label="Page content" className="studio-canvas-frame">
     <FixtureEditor key={s.page.id} initialMarkup={initialMarkup.current}
       onPersistentMarkupChange={onMarkup} onReady={onReady} onInvalidBlocks={onInvalid}
-      readOnly={!editable} siteContext={context?.context} onContextValidity={setContextVerified} enableManagedMedia={!!props.contentType}/>
+      readOnly={!editable} siteContext={context?.context} onContextValidity={setContextVerified} enableManagedMedia={!!props.contentType} expectsGalleryStyle={/<!-- wp:gallery(?:\s|-->)/.test(s.page.draft.body)}/>
   </section>;
   if(props.contentType&&props.contentTypes){
     const type=props.contentType.type;
