@@ -79,6 +79,9 @@ export function reducer(s, e) {
     case 'save_failed':
       if (s.save.kind !== 'saving' || s.save.token !== e.token) return s;
       return {...s, save:{kind:e.conflict ? 'conflict' : 'error'}, error:e.message, fieldErrors:e.fieldErrors ?? {}};
+    case 'publish_check':
+      if(s.publication.kind!=='unknown'||s.publication.token!==e.token)return s;
+      return {...s,publication:{...s.publication,kind:'requesting'},error:null};
     case 'publish_start':
       return {...s, publication:{kind:'requesting', ...e.snapshot}, error:null};
     case 'publish_status': {

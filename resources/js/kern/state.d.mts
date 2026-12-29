@@ -37,6 +37,7 @@ export function reducer(state:EditorState,event:
   |{type:'save_ok';token:string;page:PageRecord}
   |{type:'save_failed';token:string;conflict:boolean;message:string;fieldErrors?:Record<string,string>}
   |{type:'publish_start';snapshot:PublishSnapshot}
+  |{type:'publish_check';token:string}
   |({type:'publish_status';token:string}&PublishStatus)
   |{type:'publish_unknown';token:string;message:string}
 ):EditorState;

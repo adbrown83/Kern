@@ -63,7 +63,8 @@ export async function saveViaLaravel(snapshot:SaveSnapshot,signal:AbortSignal):P
     throw new SaveError(409,'The saved response could not be verified. Reopen the draft only when ready to discard local changes.');
   if(snapshot.path!==undefined&&!isContentRecord(p,snapshot.pageId))
     throw new SaveError(409,'The saved content response could not be verified. Your local changes remain here.');
-  return p as PageRecord;
+  // Typed content reports global site publication state, not the legacy per-page receipt.
+  return snapshot.path!==undefined?{...p,latest_publication:null} as PageRecord:p as PageRecord;
 }
 
 export function AdminPage(props:Props) {
@@ -121,14 +122,22 @@ export function AdminPage(props:Props) {
   async function reconcilePublication() {
     if (!props.reconcilePublication || !s.publication.token || !s.publication.revisionId || operation.current) return;
     const ctrl=new AbortController(); operation.current=ctrl;
+    dispatch({type:'publish_check',token:s.publication.token});
     await performPublishRequest({token:s.publication.token,pageId:s.page.id,revisionId:s.publication.revisionId},ctrl,props.reconcilePublication);
+  }
+  async function resumePublication() {
+    if(!props.contentType||s.publication.kind!=='unknown'||!s.publication.token||
+       s.publication.requestId!==s.publication.token||!s.publication.revisionId||operation.current)return;
+    const ctrl=new AbortController();operation.current=ctrl;
+    dispatch({type:'publish_check',token:s.publication.token});
+    await performPublishRequest({token:s.publication.token,pageId:s.page.id,revisionId:s.publication.revisionId},ctrl,props.publishRevision);
   }
   async function performPublishRequest(snap:PublishSnapshot,ctrl:AbortController,request:Props['publishRevision']) {
     let terminalConfirmed=false;
     let observedRequestId:string|undefined;
     try {
       await request(snap,(r)=>{
-        if (ctrl.signal.aborted || r.revisionId !== snap.revisionId || (observedRequestId && r.requestId !== observedRequestId)) return;
+        if (ctrl.signal.aborted || r.requestId!==snap.token || r.revisionId !== snap.revisionId || (observedRequestId && r.requestId !== observedRequestId)) return;
         observedRequestId = r.requestId;
         if (r.revisionId===snap.revisionId && (r.status==='failed' || r.status==='stale' ||
           (r.status==='active'&&r.activeReleaseId&&r.publishedRevisionId===snap.revisionId)))
@@ -181,12 +190,17 @@ export function AdminPage(props:Props) {
         <p role="status" aria-live="polite" aria-atomic="true">{status}</p>
         {s.error && <div role="alert" className="kern-admin-error"><p>{s.error}</p>{s.fieldErrors.body&&<p>{s.fieldErrors.body}</p>}</div>}
         {props.publishUnavailableReason&&<p className="kern-field-hint">{props.publishUnavailableReason}</p>}
-        {s.publication.kind==='unknown' && props.reconcilePublication && <button type="button" onClick={reconcilePublication} disabled={Boolean(operation.current)}>Check publication status</button>}
+        {s.publication.kind==='unknown' && props.reconcilePublication &&
+          <button type="button" onClick={reconcilePublication} disabled={Boolean(operation.current)}>Check publication status</button>}
+        {props.contentType&&s.publication.kind==='unknown'&&s.publication.requestId===s.publication.token&&s.publication.revisionId&&
+          <><button type="button" onClick={resumePublication} disabled={Boolean(operation.current)}>Resume pending publication</button>
+          <p className="kern-field-hint">Resume uses original request <code>{s.publication.token}</code> with revision <code>{s.publication.revisionId}</code>, not newer drafts.</p></>}
         {(s.save.kind==='conflict'||s.publication.kind==='stale')&&
           <button type="button" onClick={reloadDraft} disabled={publicationBusy||s.save.kind==='saving'}>Reload saved draft</button>}
       </div>
       {props.contentType?<ContentFields descriptor={props.contentType} title={s.workingTitle} path={s.workingPath}
         fields={s.workingFields} errors={s.fieldErrors} readOnly={!editable}
+        pathReadOnly={['/','/404','/kern-fixture'].includes(s.page.path??'')}
         onTitle={title=>dispatch({type:'edit_title',title})} onPath={path=>dispatch({type:'edit_path',path})}
         onField={(name,value)=>dispatch({type:'edit_field',name,value})}/>:
         <><label htmlFor="kern-page-title">Page title</label>

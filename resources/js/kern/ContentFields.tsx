@@ -9,9 +9,9 @@ function ErrorText({id,error}:{id:string;error?:string}) {
 
 type Props={descriptor:ContentTypeDescriptor;title:string;path:string;fields:TypedFields;
   onTitle:(value:string)=>void;onPath:(value:string)=>void;onField:(name:string,value:string)=>void;
-  errors:FieldErrors;readOnly:boolean;idPrefix?:string};
+  errors:FieldErrors;readOnly:boolean;pathReadOnly?:boolean;idPrefix?:string};
 export function ContentFields({
-  descriptor,title,path,fields,onTitle,onPath,onField,errors,readOnly,idPrefix='kern-content'
+  descriptor,title,path,fields,onTitle,onPath,onField,errors,readOnly,pathReadOnly,idPrefix='kern-content'
 }:Props) {
   function common(key:string) {
     const error=errors[key];
@@ -28,8 +28,8 @@ export function ContentFields({
       <label htmlFor={idPrefix+'-path'}>Path</label>
       <input id={idPrefix+'-path'} name="path" autoCapitalize="none" spellCheck={false}
         autoComplete="off" value={path} required onChange={e=>onPath(e.currentTarget.value)}
-        {...common('path')} aria-describedby={idPrefix+'-path-hint'+(errors.path?' '+idPrefix+'-path-error':'')}/>
-      <p className="kern-field-hint" id={idPrefix+'-path-hint'}>The public URL path. It takes effect only when the saved revision is published.</p>
+        {...common('path')} readOnly={readOnly||pathReadOnly} aria-describedby={idPrefix+'-path-hint'+(errors.path?' '+idPrefix+'-path-error':'')}/>
+      <p className="kern-field-hint" id={idPrefix+'-path-hint'}>{pathReadOnly?'This reserved path cannot be changed.':'The public URL path. It takes effect only when the saved revision is published.'}</p>
       <ErrorText id={idPrefix+'-path-error'} error={errors.path}/>
     </div>
     {descriptor.fields.map(field=>{

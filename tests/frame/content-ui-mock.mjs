@@ -16,7 +16,7 @@ const types=[
   {type:'staff',label:'Staff',schema_version:1,fields:[{name:'role',type:'string',required:true,max_length:160}]},
   {type:'article',label:'Articles',schema_version:1,fields:[{name:'summary',type:'string',required:true,max_length:500},{name:'published_on',type:'date',required:true}]},
 ];
-let contributor=false,failNextSave=false,failNextPreflight=false,latest=null,activeRelease=null;
+let contributor=false,failNextSave=false,failNextPreflight=false,holdNextPublication=false,latest=null,activeRelease=null,pendingInput=null;
 let requestLog=[],previewRead=null,newId=null;
 const records=new Map();
 const emptyBody='<!-- wp:paragraph -->\n<p></p>\n<!-- /wp:paragraph -->';
@@ -52,7 +52,7 @@ const server=createServer(async(req,res)=>{
     const match=url.pathname.match(/^\/api\/v1\/content\/([a-f0-9-]{36})(.*)$/);
     if(match){
       const r=records.get(match[1]);if(!r)return response(res,404,{});
-      if(match[2]===''&&req.method==='GET')return response(res,200,{...r,capabilities:caps()});
+      if(match[2]===''&&req.method==='GET')return response(res,200,{...r,capabilities:caps(),latest_publication:latest});
       if(match[2]==='/revisions'&&req.method==='POST'){
         const input=await getBody(req);assert.equal(req.headers['x-csrf-token'],'synthetic-test-only');
         requestLog.push({kind:'save',id:r.id,input});
@@ -71,6 +71,14 @@ const server=createServer(async(req,res)=>{
       const input=await getBody(req);requestLog.push({kind:'publish',input});
       if(failNextPreflight){failNextPreflight=false;return response(res,422,{message:'Synthetic preflight rejection'});}
       assert.deepEqual(input.archive_ids,[]);assert(input.selection.length>0);
+      if(pendingInput){assert.deepEqual(input,pendingInput,'Resume must send exact original request and selection');pendingInput=null;}
+      if(holdNextPublication){
+        holdNextPublication=false;pendingInput=structuredClone(input);
+        latest={request_id:input.request_id,snapshot_id:randomUUID(),status:'pending',release_id:null,
+          active_release_id:activeRelease,selection:input.selection,archive_ids:[],
+          published_revisions:Object.fromEntries([...records.values()].filter(x=>x.published_revision_id).map(x=>[x.id,x.published_revision_id])),error_reason:null};
+        return response(res,202,latest);
+      }
       if(!activeRelease)assert(input.selection.some(x=>x.id===home.id)&&input.selection.some(x=>x.id===fallback.id));
       for(const item of input.selection){const r=records.get(item.id);assert.equal(item.revision_id,r.draft.id);r.published_revision_id=item.revision_id;}
       activeRelease=createHash('sha256').update(input.request_id).digest('hex');
@@ -117,9 +125,22 @@ try{
   await page.getByRole('button',{name:'Publish 2 selected drafts',exact:true}).click();
   await page.getByRole('alert').filter({hasText:'The site rejected this selection before publishing'}).waitFor();
   assert.equal(activeRelease,null);
+  holdNextPublication=true;
   await page.getByRole('button',{name:'Publish 2 selected drafts',exact:true}).click();
+  await page.getByText('Publication could not be confirmed.',{exact:false}).waitFor();
+  assert.equal(activeRelease,null);
+  const firstPending=structuredClone(pendingInput);
+  // A global pending site receipt must not be mistaken for a legacy item receipt.
+  await page.getByRole('link',{name:'Homepage',exact:true}).click();
+  await page.getByRole('heading',{name:'Edit page',exact:true}).waitFor();
+  assert.equal(await page.getByLabel('Path',{exact:true}).getAttribute('readonly'),'');
+  assert(await page.getByRole('button',{name:'Publish',exact:true}).isDisabled());
+  assert.equal(await page.getByRole('button',{name:'Check publication status',exact:true}).count(),0);
+  await page.getByRole('link',{name:'Back to pages',exact:true}).click();
+  await page.getByRole('button',{name:'Resume pending publication',exact:true}).click();
   await page.getByText('The selected revisions are live.',{exact:false}).waitFor();
   const batch=requestLog.filter(x=>x.kind==='publish').at(-1).input;
+  assert.deepEqual(batch,firstPending);
   assert.deepEqual(batch.selection.map(x=>x.id).sort(),[home.id,fallback.id].sort());assert.equal(privateDraft.published_revision_id,null);
   await page.getByRole('link',{name:'Refresh content list'}).click();
   await page.getByRole('heading',{name:'Pages',exact:true}).waitFor();
@@ -157,8 +178,12 @@ try{
   await page.getByRole('link',{name:'Preview',exact:false}).click();const preview=await popupWait;
   await preview.getByRole('heading',{name:'Synthetic exact-revision preview'}).waitFor();await preview.close();
   assert.deepEqual(previewRead,{id:newId,revision:created.draft.id});
-  await publish.click();await status.filter({hasText:'This saved revision is live.'}).waitFor();
-  const one=requestLog.filter(x=>x.kind==='publish').at(-1).input;
+  holdNextPublication=true;
+  await publish.click();await page.getByRole('alert').filter({hasText:'Could not confirm publication'}).waitFor();
+  assert.equal(created.published_revision_id,null);const onePending=structuredClone(pendingInput);
+  await page.getByRole('button',{name:'Resume pending publication',exact:true}).click();
+  await status.filter({hasText:'This saved revision is live.'}).waitFor();
+  const one=requestLog.filter(x=>x.kind==='publish').at(-1).input;assert.deepEqual(one,onePending);
   assert.deepEqual(one.selection,[{id:newId,revision_id:created.draft.id}]);
   assert.equal(privateDraft.published_revision_id,null);assert(home.published_revision_id);
   await page.getByLabel('Summary',{exact:true}).fill('Local unsaved conflict');
@@ -177,7 +202,7 @@ try{
   await cpage.getByRole('heading',{name:'Edit service',exact:true}).waitFor();
   assert(await cpage.getByRole('button',{name:'Publish',exact:true}).isDisabled());
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
-  console.log('PASS real bundled shell + Gutenberg with mocked HTTP: keyboard, explicit first publication, preflight rejection recovery, draft privacy, empty/list/create, typed field/path/SEO exact save, last keystroke, preview revision, single selection, conflict and contributor controls, responsive smoke.');
+  console.log('PASS real bundled shell + Gutenberg with mocked HTTP: keyboard, explicit first publication, same-ID/selection durable resume across reopen + editor, protected paths, preflight rejection recovery, draft privacy, empty/list/create, typed field/path/SEO exact save, last keystroke, preview revision, single selection, conflict and contributor controls, responsive smoke.');
   console.log('NOT tested here: real Laravel auth, Postgres storage, Press output, renderer security, WCAG conformance.');
   await context.close();
 }finally{if(browser)await browser.close();await new Promise(resolve=>server.close(resolve));}

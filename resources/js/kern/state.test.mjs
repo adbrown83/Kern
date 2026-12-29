@@ -108,3 +108,16 @@ test('validation errors retain the draft and are cleared by the next successful 
   s=reducer(s,{type:'save_ok',token:'p',page:{...typed,path:snap.path,draft:{...typed.draft,id:'r2'}}});
   assert.deepEqual(s.fieldErrors,{});assert.equal(isDirty(s),false);
 });
+
+test('checking or resuming a durable unknown request preserves exact token and revision',()=>{
+  let s=ready();
+  s=reducer(s,{type:'publish_start',snapshot:capturePublish(s,'original-request')});
+  s=reducer(s,{type:'publish_status',token:'original-request',requestId:'original-request',revisionId:'r1',status:'queued'});
+  s=reducer(s,{type:'publish_unknown',token:'original-request',message:'Not confirmed'});
+  s=reducer(s,{type:'publish_check',token:'original-request'});
+  assert.equal(s.publication.kind,'requesting');
+  assert.equal(s.publication.token,'original-request');
+  assert.equal(s.publication.requestId,'original-request');
+  assert.equal(s.publication.revisionId,'r1');
+  assert.equal(canPublish(s,true),false);
+});

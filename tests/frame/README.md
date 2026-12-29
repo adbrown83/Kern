@@ -21,7 +21,7 @@ The browser smoke verifies:
 - Real Gutenberg final keystroke is included in saved canonical markup;
   changed typed fields, path and SEO are included in the same optimistic snapshot.
 - First site publish requires explicit homepage and /404 selection, other drafts
-  remain unselected, preflight 422 is a known rejection with safe retry.
+  remain unselected, preflight 422 is a known rejection with safe retry; durable pending requests explicitly resume with the same request ID and exact approved selection (including across navigation). Protected routes are read-only.
 - Exact saved revision preview, and single-item publish selects only that revision.
 - 409 retains local unsaved field value and blocks overwrites/publish.
 - Capability-gated content create and publish affordances, no page-level mobile

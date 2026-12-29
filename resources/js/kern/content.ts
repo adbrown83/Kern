@@ -105,7 +105,8 @@ export async function readContent(id:string,signal?:AbortSignal):Promise<Content
   if(!response.ok)throw new ContentApiError(response.status,'The saved content could not be opened. Sign in again or retry.');
   const result=await decode(response);
   if(!isContentRecord(result,id))throw new ContentApiError(500,'The saved content did not match the supported schema.');
-  return result;
+  // Global site request statuses are read separately, not treated as legacy page receipts.
+  return {...result,latest_publication:null};
 }
 export async function createContent(input:CreateContent,signal:AbortSignal):Promise<ContentRecord>{
   const response=await fetch('/api/v1/content',{method:'POST',credentials:'same-origin',headers:csrfHeaders(),body:JSON.stringify(input),signal});
