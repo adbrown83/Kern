@@ -25,6 +25,9 @@ class DatabaseSeeder extends Seeder
         if (is_string(config('kern.fixture_viewer_password')) && config('kern.fixture_viewer_password') !== '') {
             $passwords['viewer'] = config('kern.fixture_viewer_password');
         }
+        if (is_string(config('kern.fixture_layout_admin_password')) && config('kern.fixture_layout_admin_password')!=='') {
+            $passwords['layout-admin']=config('kern.fixture_layout_admin_password');
+        }
         foreach ($passwords as $role => $password) {
             if (! is_string($password) || strlen($password) < 12) {
                 throw new RuntimeException('Set unique local fixture passwords (12+ characters) before seeding.');
@@ -41,7 +44,7 @@ class DatabaseSeeder extends Seeder
                 if (! DB::table('users')->where('email', $email)->exists()) {
                     DB::table('users')->insert([
                         'name' => ucfirst($role).' fixture', 'email' => $email,
-                        'password' => Hash::make($password), 'kern_role' => $role,
+                        'password' => Hash::make($password), 'kern_role' => $role==='layout-admin'?'editor':$role, 'kern_layout_edit'=>$role==='layout-admin',
                         'created_at' => now(), 'updated_at' => now(),
                     ]);
                 }
@@ -78,5 +81,8 @@ class DatabaseSeeder extends Seeder
                 DB::table('content_items')->where('id',$demo['id'])->update(['draft_revision_id'=>$demo['revision_id']]);
             }
         });
+        if (class_exists(\App\Domain\Publishing\ThemePackage::class) && is_file(base_path('themes/starter/manifest.json'))) {
+            app(\App\Domain\Theme\ThemeRepository::class)->importConfigured('starter');
+        }
     }
 }

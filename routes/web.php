@@ -3,6 +3,7 @@
 use App\Domain\Content\Fixture;
 use App\Http\Controllers\KernPageController;
 use App\Http\Controllers\KernContentController;
+use App\Http\Controllers\KernLayoutController;
 use App\Http\Controllers\KernSitePublicationController;
 use App\Http\Controllers\KernPublicationController;
 use App\Http\Controllers\KernSessionController;
@@ -15,6 +16,14 @@ Route::middleware(NoStore::class)->group(function (): void {
     Route::middleware('auth')->group(function (): void {
         Route::post('/logout', [KernSessionController::class, 'logout'])->name('logout');
         Route::get('/admin', fn () => view('kern.admin'))->name('kern.admin');
+        Route::get('/admin/layouts', function () {
+            \Illuminate\Support\Facades\Gate::authorize('kern.view-layouts');
+            return view('kern.admin',['layoutDirectory'=>true]);
+        });
+        Route::get('/admin/layouts/{kind}/{id}', function (string $kind,string $id) {
+            \Illuminate\Support\Facades\Gate::authorize('kern.view-layouts');
+            return view('kern.admin',['layoutKind'=>$kind,'layoutId'=>$id]);
+        })->whereIn('kind',['template','part'])->where('id','[a-z][a-z0-9-]{0,63}');
         Route::get('/admin/fixture', fn () => view('kern.admin',['pageId'=>Fixture::PAGE_ID]))->name('kern.fixture');
         Route::get('/admin/content/{page}', function(string $page) {
             $item=\Illuminate\Support\Facades\DB::table('content_items')->where('id',$page)->first();
@@ -23,16 +32,26 @@ Route::middleware(NoStore::class)->group(function (): void {
             return view('kern.admin',['contentId'=>$page]);
         })->whereUuid('page');
         Route::prefix('/api/v1/site')->group(function (): void {
+            Route::get('/theme', [KernLayoutController::class,'theme']);
             Route::post('/publications', [KernSitePublicationController::class,'publish']);
             Route::get('/publications/latest', [KernSitePublicationController::class,'latest']);
             Route::get('/publications/{requestId}', [KernSitePublicationController::class,'status'])->whereUuid('requestId');
             Route::post('/rollbacks', [KernSitePublicationController::class,'rollback']);
+        });
+        Route::prefix('/api/v1/layouts')->group(function (): void {
+            Route::get('/', [KernLayoutController::class,'index']);
+            Route::get('/{kind}/{id}', [KernLayoutController::class,'show'])->whereIn('kind',['template','part'])->where('id','[a-z][a-z0-9-]{0,63}');
+            Route::get('/{kind}/{id}/revisions', [KernLayoutController::class,'history'])->whereIn('kind',['template','part'])->where('id','[a-z][a-z0-9-]{0,63}');
+            Route::post('/{kind}/{id}/revisions', [KernLayoutController::class,'save'])->whereIn('kind',['template','part'])->where('id','[a-z][a-z0-9-]{0,63}');
+            Route::post('/{kind}/{id}/reset', [KernLayoutController::class,'reset'])->whereIn('kind',['template','part'])->where('id','[a-z][a-z0-9-]{0,63}');
+            Route::get('/{kind}/{id}/revisions/{revision}/preview', [KernLayoutController::class,'preview'])->whereIn('kind',['template','part'])->where('id','[a-z][a-z0-9-]{0,63}')->whereUuid('revision');
         });
         Route::get('/api/v1/content-types', [KernContentController::class, 'types']);
         Route::prefix('/api/v1/content')->group(function (): void {
             Route::get('/', [KernContentController::class, 'index']);
             Route::post('/', [KernContentController::class, 'create']);
             Route::get('/{page}', [KernContentController::class, 'show'])->whereUuid('page');
+            Route::get('/{page}/context', [KernSitePublicationController::class, 'context'])->whereUuid('page');
             Route::get('/{page}/revisions', [KernContentController::class, 'history'])->whereUuid('page');
             Route::post('/{page}/revisions', [KernContentController::class, 'save'])->whereUuid('page');
             Route::get('/{page}/revisions/{revision}/preview', [KernSitePublicationController::class, 'preview'])->whereUuid(['page','revision']);

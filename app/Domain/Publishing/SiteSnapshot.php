@@ -11,7 +11,7 @@ use RuntimeException;
 /** Read immutable rows only. Call under the site advisory lock and DB transaction. */
 final class SiteSnapshot
 {
-    public function freeze(array $selection, array $archiveIds, array $previous): array
+    public function freeze(array $selection, array $archiveIds, array $previous, ?array $theme=null): array
     {
         // Previous live IDs supplied from the verified active manifest, never from
         // draft rows or a stale derived database pointer.
@@ -35,10 +35,10 @@ final class SiteSnapshot
             if (!$item || $item->status!=='archived' || !isset($previous[$id])) $this->invalid('archive_ids','Archive only a previously live item with an editorial archive request.');
             unset($chosen[$id]);
         }
-        return $this->build($chosen);
+        return $this->build($chosen,$theme);
     }
 
-    public function build(array $chosen): array
+    public function build(array $chosen,?array $theme=null): array
     {
         if (count($chosen)>100) $this->invalid('selection','Site release exceeds the prototype item limit.');
         ksort($chosen);
@@ -51,12 +51,20 @@ final class SiteSnapshot
             $bytes+=strlen($row->body);
             if ($bytes>4*1024*1024) $this->invalid('selection','Aggregate body limit exceeded.');
             $byPath[$row->path]=$id; $byId[$id]=$row->path;
-            $items[]=[
+            $record=[
                 'id'=>$id,'type'=>$item->type,'revision_id'=>$row->id,'title'=>$row->title,'path'=>$row->path,
                 'body'=>$row->body,'contract_version'=>(int)$row->contract_version,
                 'fields'=>json_decode($row->fields,true,512,JSON_THROW_ON_ERROR),'locale'=>$item->locale,
                 'seo'=>json_decode($row->seo,true,512,JSON_THROW_ON_ERROR),
             ];
+            if ($theme!==null) {
+                if ($row->template_id!==null) $record['template_id']=$row->template_id;
+                try { (new ThemeRenderer(app(BlockRenderer::class)))->select($theme,$record); }
+                catch(RenderValidationException $e){$this->invalid('selection',$e->getMessage());}
+            } elseif ($row->template_id!==null) {
+                $this->invalid('theme_version','An explicit layout binding requires a themed site release.');
+            }
+            $items[]=$record;
         }
         if (!isset($byPath['/'],$byPath['/404'])) $this->invalid('selection','Site publication requires an explicit homepage and 404 fallback.');
         foreach ($items as $item) {
@@ -82,8 +90,10 @@ final class SiteSnapshot
             $id=$fixtures[$link['path']]??null;
             if ($id!==null && isset($byId[$id])) $nav[]=['label'=>$link['label'],'path'=>$byId[$id]];
         }
-        return ['schema_version'=>1,'origin'=>DemoFixture::ORIGIN,'site_title'=>DemoFixture::SITE_TITLE,
+        $snapshot=['schema_version'=>$theme===null?1:2,'origin'=>DemoFixture::ORIGIN,'site_title'=>DemoFixture::SITE_TITLE,
             'items'=>$items,'navigation'=>$nav,'redirects'=>$redirects];
+        if ($theme!==null) $snapshot['theme']=$theme;
+        return $snapshot;
     }
 
     private function invalid(string $key,string $message): never

@@ -53,7 +53,10 @@ final class KernPublicationController extends Controller
     public function theme(string $hash): Response
     {
         $css = $this->publication->themeCss();
-        abort_unless(BlockRenderer::stylesheetPath($css) === '/assets/theme-'.$hash.'.css', 404);
+        if (BlockRenderer::stylesheetPath($css)!=='/assets/theme-'.$hash.'.css') {
+            $css=app(\App\Domain\Publishing\SitePublicationService::class)->approvedStylesheet($hash);
+            abort_if($css===null,404);
+        }
         return response($css, 200, [
             'Content-Type' => 'text/css; charset=UTF-8',
             'Cache-Control' => 'public, max-age=31536000, immutable',

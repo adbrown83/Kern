@@ -42,10 +42,15 @@ for i in $(seq 1 100); do pg_isready -q -h 127.0.0.1 -p "$PGPORT" && break; slee
 kill -0 "$PGPID"
 export PGPASSWORD="$(cat "$RUN/pg-password")"
 createdb -h 127.0.0.1 -p "$PGPORT" -U kern_owner kern_test
-export APP_ENV=local APP_DEBUG=false APP_URL="http://127.0.0.1:$ADMINPORT" APP_KEY="base64:$(openssl rand -base64 32)" DB_CONNECTION=pgsql DB_HOST=127.0.0.1 DB_PORT="$PGPORT" DB_DATABASE=kern_test DB_USERNAME=kern_owner DB_PASSWORD="$PGPASSWORD" SESSION_DRIVER=database CACHE_STORE=array LOG_CHANNEL=stderr KERN_EDITOR_PASSWORD="$(openssl rand -hex 16)" KERN_PUBLISHER_PASSWORD="$(openssl rand -hex 16)" KERN_VIEWER_PASSWORD="$(openssl rand -hex 16)" KERN_RELEASE_ROOT="$RUN/releases"
+export APP_ENV=local APP_DEBUG=false APP_URL="http://127.0.0.1:$ADMINPORT" APP_KEY="base64:$(openssl rand -base64 32)" DB_CONNECTION=pgsql DB_HOST=127.0.0.1 DB_PORT="$PGPORT" DB_DATABASE=kern_test DB_USERNAME=kern_owner DB_PASSWORD="$PGPASSWORD" SESSION_DRIVER=database CACHE_STORE=array LOG_CHANNEL=stderr KERN_EDITOR_PASSWORD="$(openssl rand -hex 16)" KERN_PUBLISHER_PASSWORD="$(openssl rand -hex 16)" KERN_VIEWER_PASSWORD="$(openssl rand -hex 16)" KERN_LAYOUT_ADMIN_PASSWORD="$(openssl rand -hex 16)" KERN_RELEASE_ROOT="$RUN/releases"
 cd "$R"
 php artisan migrate --force --no-interaction
 php artisan db:seed --force --no-interaction
+if [[ -f themes/starter/manifest.json ]]; then
+    export KERN_TEST_THEME_UPGRADE_ROOT="$RUN/theme-upgrade"
+    python3 tests/fixtures/themes/generate-upgrade.py themes/starter "$KERN_TEST_THEME_UPGRADE_ROOT"
+    php artisan kern:theme:import upgrade
+fi
 APP_ENV=testing php vendor/bin/phpunit --filter Kern --no-progress
 [[ "$MODE" != native ]] || exit 0
 (cd "$R/public"; exec php -S "127.0.0.1:$ADMINPORT" "$R/vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php") > "$RUN/admin.log" 2>&1 & APID=$!; PIDS+=("$APID")
@@ -53,7 +58,7 @@ python3 tests/PressPhase2/static-http.py "$KERN_RELEASE_ROOT" --serve "$STATICPO
 for i in $(seq 1 100); do curl --noproxy '*' -fsS "http://127.0.0.1:$ADMINPORT/up" >/dev/null 2>&1 && break; sleep .1; done
 kill -0 "$APID"; kill -0 "$SPID"
 curl --noproxy '*' -fsS "http://127.0.0.1:$ADMINPORT/up" >/dev/null
-export GUARD_DISPOSABLE=1 GUARD_ADMIN_ORIGIN="http://127.0.0.1:$ADMINPORT" GUARD_STATIC_ORIGIN="http://127.0.0.1:$STATICPORT" GUARD_EDITOR_PASSWORD="$KERN_EDITOR_PASSWORD" GUARD_PUBLISHER_PASSWORD="$KERN_PUBLISHER_PASSWORD" GUARD_DENIED_PASSWORD="$KERN_VIEWER_PASSWORD" GUARD_ENABLE_PREVIEW=1 GUARD_ENABLE_ROLLBACK=1
+export GUARD_DISPOSABLE=1 GUARD_ADMIN_ORIGIN="http://127.0.0.1:$ADMINPORT" GUARD_STATIC_ORIGIN="http://127.0.0.1:$STATICPORT" GUARD_EDITOR_PASSWORD="$KERN_EDITOR_PASSWORD" GUARD_PUBLISHER_PASSWORD="$KERN_PUBLISHER_PASSWORD" GUARD_DENIED_PASSWORD="$KERN_VIEWER_PASSWORD" GUARD_LAYOUT_ADMIN_PASSWORD="$KERN_LAYOUT_ADMIN_PASSWORD" GUARD_ENABLE_PREVIEW=1 GUARD_ENABLE_ROLLBACK=1
 if [[ "$MODE" == http ]]; then
     python3 tests/guard-phase2/http-phase2.py | tee "$RUN/guard.log"
 else

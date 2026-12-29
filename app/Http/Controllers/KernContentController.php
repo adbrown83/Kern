@@ -7,6 +7,10 @@ use App\Domain\Content\DocumentValidator;
 use App\Domain\Content\Fixture;
 use App\Domain\Content\RouteRegistry;
 use App\Domain\Publishing\SitePublicationService;
+use App\Domain\Publishing\BlockRenderer;
+use App\Domain\Publishing\ThemeRenderer;
+use App\Domain\Publishing\RenderValidationException;
+use App\Domain\Theme\ThemeRepository;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -40,7 +44,7 @@ final class KernContentController extends Controller
             'per_page'=>['sometimes','integer','min:10','max:100'],
         ]);
         $query=DB::table('content_items as i')->join('content_revisions as r','i.draft_revision_id','=','r.id')
-            ->select('i.*','r.title','r.path','r.fields');
+            ->select('i.*','r.title','r.path','r.fields','r.template_id');
         if (isset($input['type'])) $query->where('i.type',$input['type']);
         if (isset($input['status'])) $query->where('i.status',$input['status']);
         if (($input['publication']??null)==='draft') $query->whereNull('i.published_revision_id');
@@ -69,11 +73,11 @@ final class KernContentController extends Controller
         $items=$query->offset(($page-1)*$perPage)->limit($perPage)->get()->map(fn ($row)=>[
             'id'=>$row->id,'type'=>$row->type,'title'=>$row->title,'path'=>$row->path,'locale'=>$row->locale,'status'=>$row->status,
             'draft_revision_id'=>$row->draft_revision_id,'published_revision_id'=>$row->published_revision_id,
-            'updated_at'=>$row->updated_at,'fields'=>json_decode($row->fields),'capabilities'=>$this->capabilities($row,$row->path),
+            'updated_at'=>$row->updated_at,'fields'=>json_decode($row->fields),'template_id'=>$row->template_id,'capabilities'=>$this->capabilities($row,$row->path),
         ])->all();
         return response()->json(['items'=>$items,'types'=>ContentTypes::descriptors(),
             'pagination'=>['page'=>$page,'per_page'=>$perPage,'total'=>$total,'last_page'=>max(1,(int)ceil($total/$perPage))],
-            'capabilities'=>['can_create'=>Gate::allows('kern.create-content')],'latest_publication'=>$state['latest_publication']]);
+            'capabilities'=>['can_create'=>Gate::allows('kern.create-content'),'can_publish'=>Gate::allows('kern.publish-site'),'can_view_layouts'=>Gate::allows('kern.view-layouts'),'can_edit_layouts'=>Gate::allows('kern.edit-layouts'),'can_publish_layouts'=>Gate::allows('kern.publish-layouts')],'latest_publication'=>$state['latest_publication']]);
     }
 
     public function show(string $page): JsonResponse
@@ -89,7 +93,9 @@ final class KernContentController extends Controller
         $data=$this->validateDocument($request, $validator, true);
         return DB::transaction(function () use($data,$request): JsonResponse {
             RouteRegistry::lock();
-            app(SitePublicationService::class)->liveState();
+            $state=app(SitePublicationService::class)->liveState();
+            $data['template_id']=$data['template_id']??null;
+            $this->validateBinding($data,$state);
             $id=(string)Str::uuid();
             DB::table('content_items')->insert([
                 'id'=>$id,'slug'=>$this->slug($data['path']),'type'=>$data['type'],'locale'=>'en',
@@ -109,11 +115,13 @@ final class KernContentController extends Controller
         $data=$this->validateDocument($request,$validator,false,$item);
         return DB::transaction(function () use($page,$request,$data): JsonResponse {
             RouteRegistry::lock();
-            app(SitePublicationService::class)->liveState();
+            $state=app(SitePublicationService::class)->liveState();
             $item=$this->item($page,true);
             Gate::authorize('kern.edit-content',$item);
             if ($item->draft_revision_id!==strtolower($data['base_revision_id'])) return $this->conflict($item);
             $previous=$this->revision($item,$item->draft_revision_id);
+            if(!array_key_exists('template_id',$data)) $data['template_id']=$previous->template_id;
+            $this->validateBinding($data,$state);
             $published=$item->published_revision_id ? $this->revision($item,$item->published_revision_id)->path : null;
             // A system fallback is an ordinary editable page, not a mutable route.
             if (in_array($previous->path,['/','/404','/'.Fixture::SLUG],true) && $data['path']!==$previous->path) {
@@ -169,7 +177,7 @@ final class KernContentController extends Controller
             'type'=>$create?['required','string','in:'.implode(',',ContentTypes::types())]:['prohibited'],
             'title'=>['required','string','max:250'],'body'=>['required','string','max:131072'],
             'contract_version'=>['required','integer','in:1'],'path'=>['required','string','max:200'],
-            'fields'=>['present','array'],'seo'=>['sometimes','array'],
+            'fields'=>['present','array'],'seo'=>['sometimes','array'],'template_id'=>['sometimes','nullable','string','regex:/^[a-z][a-z0-9-]{0,63}$/D'],
             'base_revision_id'=>$create?['prohibited']:['required','uuid'],
         ]);
         if (strlen($data['body'])>131072 || !mb_check_encoding($data['body'],'UTF-8')) throw ValidationException::withMessages(['body'=>'Body must be valid UTF-8 and at most 128 KiB.']);
@@ -187,13 +195,23 @@ final class KernContentController extends Controller
         return $data;
     }
 
+    private function validateBinding(array $data,array $state): void
+    {
+        if ($data['template_id']===null) return;
+        $themes=app(ThemeRepository::class);
+        if (!$themes->installed()) throw ValidationException::withMessages(['template_id'=>'No approved theme is installed.']);
+        $package=$themes->package($state['theme_version']??ThemeRepository::BASE_VERSION);
+        try { (new ThemeRenderer(app(BlockRenderer::class)))->select($package,['path'=>$data['path'],'type'=>$data['type'],'template_id'=>$data['template_id']]); }
+        catch(RenderValidationException $e){throw ValidationException::withMessages(['template_id'=>$e->getMessage()]);}
+    }
+
     private function insertRevision(string $id,int $author,array $data): string
     {
         $revision=(string)Str::uuid();
         DB::table('content_revisions')->insert([
             'id'=>$revision,'item_id'=>$id,'author_id'=>$author,'title'=>$data['title'],'body'=>$data['body'],
             'contract_version'=>1,'path'=>$data['path'],'fields'=>json_encode((object)$data['fields'],JSON_THROW_ON_ERROR),
-            'seo'=>json_encode((object)$data['seo'],JSON_THROW_ON_ERROR),'schema_version'=>1,
+            'seo'=>json_encode((object)$data['seo'],JSON_THROW_ON_ERROR),'schema_version'=>1,'template_id'=>$data['template_id']??null,
         ]);
         return $revision;
     }
@@ -205,7 +223,7 @@ final class KernContentController extends Controller
         return [
             'id'=>$item->id,'title'=>$draft->title,'slug'=>$item->slug,'path'=>$draft->path,'type'=>$item->type,
             'locale'=>$item->locale,'status'=>$item->status,'schema_version'=>(int)$draft->schema_version,
-            'fields'=>json_decode($draft->fields),'seo'=>json_decode($draft->seo),
+            'fields'=>json_decode($draft->fields),'seo'=>json_decode($draft->seo),'template_id'=>$draft->template_id,
             'draft'=>$this->revisionResource($draft),
             'published_revision_id'=>$state['is_site']?($state['published_revisions'][$item->id]??null):$item->published_revision_id,'capabilities'=>$this->capabilities($item,$draft->path),
             'latest_publication'=>$state['latest_publication'],
@@ -215,7 +233,7 @@ final class KernContentController extends Controller
     private function revisionResource(stdClass $revision): array
     {
         return ['id'=>$revision->id,'title'=>$revision->title,'path'=>$revision->path,'body'=>$revision->body,
-            'fields'=>json_decode($revision->fields),'seo'=>json_decode($revision->seo),
+            'fields'=>json_decode($revision->fields),'seo'=>json_decode($revision->seo),'template_id'=>$revision->template_id,
             'contract_version'=>(int)$revision->contract_version,'schema_version'=>(int)$revision->schema_version];
     }
 
@@ -244,6 +262,7 @@ final class KernContentController extends Controller
     private function capabilities(stdClass $item, ?string $path=null): array
     {
         return ['can_edit'=>Gate::allows('kern.edit-content',$item),'can_publish'=>Gate::allows('kern.publish-content',$item),
+            'can_publish_archive'=>$item->status==='archived'&&$item->published_revision_id!==null&&Gate::allows('kern.publish-site'),
             'can_archive'=>!in_array($path,['/','/404','/'.Fixture::SLUG],true) && Gate::allows('kern.archive-content',$item)];
     }
 }
