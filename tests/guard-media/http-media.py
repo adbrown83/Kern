@@ -11,7 +11,7 @@ spec=importlib.util.spec_from_file_location('guard_theme',HERE.parent/'guard-pha
 g=importlib.util.module_from_spec(spec);spec.loader.exec_module(g);h=g.h
 M='/api/v1/media';C='/api/v1/content';P='/api/v1/site/publications'
 EXT={'image/png':'png','image/jpeg':'jpg','image/webp':'webp'}
-FIX=pathlib.Path(os.environ['GUARD_MEDIA_FIXTURES']).resolve(strict=True)
+FIX=pathlib.Path(os.environ['GUARD_MEDIA_FIXTURE_ROOT']).resolve(strict=True)
 
 class Images(HTMLParser):
     def __init__(self):super().__init__();self.img=[]
