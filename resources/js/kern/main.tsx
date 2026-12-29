@@ -4,6 +4,7 @@ import { AdminPage, saveViaLaravel } from './AdminPage';
 import type { PageRecord } from './state.mjs';
 import { FixtureEditor } from './FixtureEditor';
 import {ContentList} from './ContentDirectory';
+import {MediaLibrary} from './MediaLibrary';
 import {clearStoredBasket} from './review-basket';
 import {LayoutEditor,LayoutList} from './LayoutStudio';
 import {readSiteTheme,readContentContext,readLayouts,readLayout} from './layouts';
@@ -57,6 +58,12 @@ async function boot() {
   const version=versionRaw&&/^[0-9][a-z0-9.-]{0,39}$/i.test(versionRaw)?versionRaw:undefined;
   root.render(<p role="status">Loading content…</p>);
   try {
+    if(element.dataset.mediaDirectory==='1'){
+      if(element.dataset.canViewMedia!=='1')throw new Error('Media access unavailable.');
+      const [types,theme]=await Promise.all([readContentTypes(),readSiteTheme().catch(()=>undefined)]);
+      document.title='Media · Kern Studio';
+      root.render(<MediaLibrary types={types} canViewLayouts={theme?.capabilities.can_view_layouts}/>);return;
+    }
     if(layoutKind&&layoutId){
       if(!['template','part'].includes(layoutKind)||!/^[a-z0-9][a-z0-9_-]{0,79}$/.test(layoutId))throw new Error('Invalid layout identifier.');
       const kind=layoutKind as 'template'|'part';
