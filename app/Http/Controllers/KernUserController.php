@@ -52,7 +52,7 @@ final class KernUserController extends Controller
             $role=$input['role']??null;
             if (!is_string($role)||!in_array($role,['viewer','editor','publisher'],true)) $errors['role']=['Choose an available role.'];
             $password=$input['password']??null;
-            if (!is_string($password)||strlen($password)>72||!$this->safeText($password,72)||mb_strlen($password,'UTF-8')<14) {
+            if (!is_string($password)||strlen($password)>72||!$this->safeText($password,72)||mb_strlen($password,'UTF-8')<14||preg_match('/\S/u',$password)!==1) {
                 $errors['password']=['Use at least 14 characters and at most 72 UTF-8 bytes, without control characters.'];
             }
             $confirmation=$input['password_confirmation']??null;
