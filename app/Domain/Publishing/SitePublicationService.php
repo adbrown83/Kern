@@ -159,7 +159,7 @@ final class SitePublicationService
             $context=new SitePageContext($plan['origin'],$plan['site_title'],$path,$item['locale'],$seo['canonical_path'],$seo['description'],$seo['noindex'],$plan['navigation']);
             $renderer=new ThemeRenderer($this->renderer);
             $template=$renderer->select($theme,$item);
-            return ['context'=>$renderer->editorContext($theme,$item,$snapshot['media']??config('kern.fixture_media'),$context),'template_id'=>$template['id'],'theme_version'=>$theme['manifest']['version']];
+            return ['context'=>$renderer->editorContext($theme,$item,$snapshot['media']??config('kern.fixture_media'),$context,$snapshot['block_styles']??[]),'template_id'=>$template['id'],'theme_version'=>$theme['manifest']['version']];
         });
     }
 
@@ -361,6 +361,10 @@ final class SitePublicationService
                 MediaAssetPolicy::normalize($active['media']??[])!==MediaAssetPolicy::normalize($snapshot['media']) ||
                 MediaAssetPolicy::normalize(json_decode($request->media_metadata,true,512,JSON_THROW_ON_ERROR))!==MediaAssetPolicy::normalize($snapshot['media']))) {
                 throw new RuntimeException('Active media map differs from frozen selection.');
+            }
+            $styles=BlockStyles::validate($snapshot['block_styles']??[],array_column($snapshot['items'],'body'));
+            if (($active['block_styles']??[])!==BlockStyles::metadata($styles)) {
+                throw new RuntimeException('Active block stylesheet metadata differs from frozen selection.');
             }
             $theme=$snapshot['theme']??throw new RuntimeException('Missing frozen theme.');
             $installed=app(ThemeRepository::class)->package($theme['manifest']['version']);
