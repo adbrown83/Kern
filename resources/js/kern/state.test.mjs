@@ -64,3 +64,60 @@ test('superseded request requires refresh rather than duplicate retry',()=>{
   s=reducer(s,{type:'publish_status',token:'p',revisionId:'r1',requestId:'p',status:'stale'});
   assert.equal(canPublish(s,true),false);
 });
+
+const typed={...original,type:'service',path:'/services/example',fields:{summary:'Description'},seo:{},schema_version:1};
+function readyTyped(){return reducer(initEditor(typed),{type:'editor_ready'});}
+test('path, typed field and SEO values are revision-owned and gate publish',()=>{
+  let s=readyTyped();
+  s=reducer(s,{type:'edit_field',name:'summary',value:'Changed summary'});
+  s=reducer(s,{type:'edit_path',path:'/services/new-example'});
+  s=reducer(s,{type:'edit_seo',name:'noindex',value:true});
+  assert.equal(isDirty(s),true);assert.equal(canSave(s,true),true);
+  assert.equal(canPreview(s),false);assert.equal(canPublish(s,true),false);
+  const snap=captureSave(s,'typed');
+  assert.equal(snap.path,'/services/new-example');
+  assert.deepEqual(snap.fields,{summary:'Changed summary'});
+  assert.deepEqual(snap.seo,{title:'',description:'',canonical_path:'',noindex:true});
+  s=reducer(s,{type:'save_start',snapshot:snap});
+  s=reducer(s,{type:'save_ok',token:'typed',page:{...typed,path:snap.path,fields:snap.fields,seo:{noindex:true},draft:{...typed.draft,id:'r2'}}});
+  assert.equal(isDirty(s),false);assert.equal(canPreview(s),true);
+});
+test('path/field/SEO save response mismatch cannot silently replace local data',()=>{
+  let s=reducer(readyTyped(),{type:'edit_path',path:'/services/new'});
+  s=reducer(s,{type:'save_start',snapshot:captureSave(s,'x')});
+  s=reducer(s,{type:'save_ok',token:'x',page:{...typed,path:'/services/other',draft:{...typed.draft,id:'r2'}}});
+  assert.equal(s.save.kind,'conflict');assert.equal(s.workingPath,'/services/new');
+  let f=reducer(readyTyped(),{type:'edit_seo',name:'title',value:'Exact title'});
+  f=reducer(f,{type:'save_start',snapshot:captureSave(f,'y')});
+  f=reducer(f,{type:'save_ok',token:'y',page:{...typed,seo:{title:'Different title'},draft:{...typed.draft,id:'r2'}}});
+  assert.equal(f.save.kind,'conflict');assert.equal(f.workingSeo.title,'Exact title');
+});
+test('save snapshot is isolated from subsequent edits; newer details remain dirty after success',()=>{
+  let s=reducer(readyTyped(),{type:'edit_field',name:'summary',value:'First edit'});
+  const snap=captureSave(s,'edit');s=reducer(s,{type:'save_start',snapshot:snap});
+  s=reducer(s,{type:'edit_field',name:'summary',value:'Later edit'});
+  s=reducer(s,{type:'save_ok',token:'edit',page:{...typed,fields:snap.fields,draft:{...typed.draft,id:'r2'}}});
+  assert.equal(s.page.fields.summary,'First edit');assert.equal(s.workingFields.summary,'Later edit');assert.equal(isDirty(s),true);
+});
+test('validation errors retain the draft and are cleared by the next successful save',()=>{
+  let s=reducer(readyTyped(),{type:'edit_path',path:'/invalid path'});
+  s=reducer(s,{type:'validation_errors',fieldErrors:{path:'Invalid path'}});
+  assert.equal(s.fieldErrors.path,'Invalid path');assert.equal(s.workingPath,'/invalid path');
+  s=reducer(s,{type:'edit_path',path:'/services/valid'});
+  const snap=captureSave(s,'p');s=reducer(s,{type:'save_start',snapshot:snap});
+  s=reducer(s,{type:'save_ok',token:'p',page:{...typed,path:snap.path,draft:{...typed.draft,id:'r2'}}});
+  assert.deepEqual(s.fieldErrors,{});assert.equal(isDirty(s),false);
+});
+
+test('checking or resuming a durable unknown request preserves exact token and revision',()=>{
+  let s=ready();
+  s=reducer(s,{type:'publish_start',snapshot:capturePublish(s,'original-request')});
+  s=reducer(s,{type:'publish_status',token:'original-request',requestId:'original-request',revisionId:'r1',status:'queued'});
+  s=reducer(s,{type:'publish_unknown',token:'original-request',message:'Not confirmed'});
+  s=reducer(s,{type:'publish_check',token:'original-request'});
+  assert.equal(s.publication.kind,'requesting');
+  assert.equal(s.publication.token,'original-request');
+  assert.equal(s.publication.requestId,'original-request');
+  assert.equal(s.publication.revisionId,'r1');
+  assert.equal(canPublish(s,true),false);
+});

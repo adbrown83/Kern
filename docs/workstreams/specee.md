@@ -2,7 +2,7 @@
 
 **Owns:** shared baseline and interfaces, branch/lockfile coordination, review, merged candidate acceptance and phase decisions. Workstreams own complementary pieces; storage, routes, block grammar, theme tokens and publication must agree.
 
-The verified public Phase 1 source baseline is [7cad45ab](https://github.com/adbrown83/Kern/commit/7cad45ab3e9ba1f7069dcf90498c7387b0e2797d). Bounded feasibility was demonstrated; see [evidence](../architecture/phase1-evidence.md). Phase 2A is a candidate, scoped workstream/partial integration evidence available, combined acceptance in progress. Incorporate Mill's actual API, Quill's single editor, Frame's interaction and Press's release engine; Guard independently verifies the actual flow.
+The verified public Phase 1 source baseline is [7cad45ab](https://github.com/adbrown83/Kern/commit/7cad45ab3e9ba1f7069dcf90498c7387b0e2797d). Bounded feasibility was demonstrated; see [evidence](../architecture/phase1-evidence.md). Phase 2A passed its bounded integrated gate, with [evidence and limitations](../architecture/phase2a-evidence.md). Incorporate Mill's actual API, Quill's single editor, Frame's interaction and Press's release engine; Guard independently verifies the actual flow.
 
 ## Integration checklist
 

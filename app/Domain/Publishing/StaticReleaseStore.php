@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace App\Domain\Publishing;
 
 /**
- * Local POSIX origin publication spike, one site, one page, one approved PNG.
+ * Local POSIX full-site origin publication. Phase 1 single-page API retained.
  *
  * Only the app may write the configured site release root. Public document
  * root must be <siteReleaseRoot>/current, never its parent or releases tree.
@@ -61,23 +61,8 @@ final class StaticReleaseStore
         array $mediaBytesByPath,
         string $trustedThemeCss,
     ): array {
-        $this->assertId($requestId);
         $this->assertId($revisionId);
-        ksort($approvedMediaMap, SORT_STRING);
-        foreach ($approvedMediaMap as &$record) {
-            if (is_array($record)) {
-                ksort($record, SORT_STRING);
-            }
-        }
-        unset($record);
-        ksort($mediaBytesByPath, SORT_STRING);
-        $assetHashes = [];
-        foreach ($mediaBytesByPath as $path => $bytes) {
-            if (!is_string($bytes)) {
-                throw new \InvalidArgumentException('Asset source must contain immutable bytes.');
-            }
-            $assetHashes[$path] = hash('sha256', $bytes);
-        }
+        [$approvedMediaMap, $mediaBytesByPath, $assetHashes] = $this->normalizedAssets($approvedMediaMap, $mediaBytesByPath);
         $fingerprint = hash('sha256', $this->json([
             'title' => $title,
             'canonical_sha256' => hash('sha256', $canonicalBody),
@@ -86,30 +71,159 @@ final class StaticReleaseStore
             'asset_sha256' => $assetHashes,
             'contract_version' => 1,
         ]));
-        $releaseId = hash('sha256', $this->json([
-            'request_id' => $requestId,
-            'revision_id' => $revisionId,
-            'fingerprint' => $fingerprint,
-        ]));
+        return $this->prepareBuild($requestId, ['revision_id' => $revisionId], $fingerprint,
+            function (string $stage) use ($title, $canonicalBody, $approvedMediaMap, $mediaBytesByPath, $trustedThemeCss, $assetHashes): array {
+                $document = $this->renderer->renderDocument($title, $canonicalBody, $approvedMediaMap, $trustedThemeCss);
+                $this->validateAssets($approvedMediaMap, $mediaBytesByPath);
+                $cssPath = $document['stylesheet_path'];
+                $assetHashes[$cssPath] = hash('sha256', $trustedThemeCss);
+                $this->writeArtifact($stage, ltrim($cssPath, '/'), $trustedThemeCss);
+                foreach ($mediaBytesByPath as $path => $bytes) {
+                    $this->writeArtifact($stage, ltrim($path, '/'), $bytes);
+                }
+                $this->writeArtifact($stage, 'index.html', $document['html']);
+                ksort($assetHashes, SORT_STRING);
+                return [
+                    'contract_version' => 1, 'routes' => ['/' => 'index.html'],
+                    'html_sha256' => hash('sha256', $document['html']),
+                    'fragment_sha256' => hash('sha256', $document['fragment']),
+                    'asset_sha256' => $assetHashes,
+                ];
+            });
+    }
 
-        $registration = $this->locked(function () use ($requestId, $revisionId, $fingerprint, $releaseId): array {
+    /**
+     * Full site publication: caller freezes exact approved revisions, navigation,
+     * redirects, origin, SEO metadata and theme/asset bytes before this call.
+     * No database reads here. The same lock/activation path serves Phase 1.
+     */
+    public function publishSite(
+        string $requestId, string $snapshotId, array $snapshot,
+        array $approvedMediaMap, array $mediaBytesByPath, string $trustedThemeCss,
+    ): array {
+        $state = $this->prepareSite($requestId, $snapshotId, $snapshot, $approvedMediaMap, $mediaBytesByPath, $trustedThemeCss);
+        return $state['status'] === 'prepared' ? $this->activate($requestId, $state['release_id']) : $state;
+    }
+
+    public function prepareSite(
+        string $requestId, string $snapshotId, array $snapshot,
+        array $approvedMediaMap, array $mediaBytesByPath, string $trustedThemeCss,
+    ): array {
+        $this->assertId($snapshotId);
+        [$approvedMediaMap, $mediaBytesByPath, $assetHashes] = $this->normalizedAssets($approvedMediaMap, $mediaBytesByPath);
+        $snapshotHash = hash('sha256', $this->json($snapshot));
+        $fingerprint = hash('sha256', $this->json([
+            'snapshot_sha256' => $snapshotHash, 'theme_sha256' => hash('sha256', $trustedThemeCss),
+            'media' => $approvedMediaMap, 'asset_sha256' => $assetHashes,
+        ]));
+        return $this->prepareBuild($requestId, ['snapshot_id' => $snapshotId], $fingerprint,
+            function (string $stage) use ($snapshot, $snapshotHash, $approvedMediaMap, $mediaBytesByPath, $trustedThemeCss, $assetHashes): array {
+                $this->validateAssets($approvedMediaMap, $mediaBytesByPath, false);
+                $plan = (new SiteReleasePlanner($this->renderer))->build($snapshot, $approvedMediaMap, $trustedThemeCss);
+                $artifacts = $plan['artifacts'];
+                unset($plan['artifacts']);
+                $cssPath = BlockRenderer::stylesheetPath($trustedThemeCss);
+                $assetHashes[$cssPath] = hash('sha256', $trustedThemeCss);
+                $artifacts[ltrim($cssPath, '/')] = $trustedThemeCss;
+                foreach ($mediaBytesByPath as $path => $bytes) {
+                    $relative = ltrim($path, '/');
+                    if (array_key_exists($relative, $artifacts)) {
+                        throw new RenderValidationException('artifact_collision', 'Asset conflicts with a generated route artifact.');
+                    }
+                    $artifacts[$relative] = $bytes;
+                }
+                ksort($artifacts, SORT_STRING);
+                ksort($assetHashes, SORT_STRING);
+                $artifactHashes = [];
+                foreach ($artifacts as $path => $bytes) {
+                    $this->writeArtifact($stage, $path, $bytes);
+                    $artifactHashes[$path] = hash('sha256', $bytes);
+                }
+                return $plan + [
+                    'schema_version' => 1, 'snapshot_sha256' => $snapshotHash,
+                    'asset_sha256' => $assetHashes, 'artifact_sha256' => $artifactHashes,
+                ];
+            });
+    }
+
+    /**
+     * Roll back the complete artifacts and revision map from a formerly active
+     * verified release, as a NEW authorized request. Never touch drafts or DB
+     * live/submission data. The caller reconciles its projection afterward.
+     */
+    public function rollbackSite(string $requestId, string $sourceReleaseId): array
+    {
+        $state = $this->prepareRollbackSite($requestId, $sourceReleaseId);
+        return $state['status'] === 'prepared' ? $this->activate($requestId, $state['release_id']) : $state;
+    }
+
+    public function prepareRollbackSite(string $requestId, string $sourceReleaseId): array
+    {
+        $source = $this->releasePath($sourceReleaseId);
+        $manifest = $this->releaseManifest($sourceReleaseId);
+        $fingerprint = hash('sha256', $this->json([
+            'rollback_source_release_id' => $sourceReleaseId,
+            'source_fingerprint' => $manifest['fingerprint'],
+        ]));
+        return $this->prepareBuild($requestId, ['snapshot_id' => $manifest['snapshot_id']], $fingerprint,
+            function (string $stage) use ($source, $manifest, $sourceReleaseId): array {
+                $this->verifyArtifacts($source, $manifest);
+                foreach ($manifest['artifact_sha256'] as $path => $digest) {
+                    $bytes = file_get_contents($source.'/public/'.$path);
+                    if (!is_string($bytes) || hash('sha256', $bytes) !== $digest) {
+                        throw new \RuntimeException('Rollback source artifact changed.');
+                    }
+                    $this->writeArtifact($stage, $path, $bytes);
+                }
+                unset($manifest['release_id'], $manifest['request_id'], $manifest['snapshot_id'], $manifest['fingerprint']);
+                $manifest['rollback_source_release_id'] = $sourceReleaseId;
+                return $manifest;
+            });
+    }
+
+    /** A retained, checksum-verified full-site release with prior activation evidence. */
+    public function releaseManifest(string $releaseId): array
+    {
+        $source = $this->releasePath($releaseId);
+        $manifest = $this->locked(function () use ($source, $releaseId): array {
+            if (!is_file($source.'/manifest.json')) {
+                throw new \InvalidArgumentException('Unknown retained release.');
+            }
+            if (is_link($source.'/manifest.json')) {
+                throw new \RuntimeException('Retained release manifest is not a regular artifact.');
+            }
+            $manifest = $this->readJson($source.'/manifest.json');
+            if (($manifest['release_id'] ?? null) !== $releaseId || !is_string($manifest['snapshot_id'] ?? null)) {
+                throw new \InvalidArgumentException('Rollback target is not a full-site release.');
+            }
+            $state = $this->resolvedStatus($this->requireRequest($manifest['request_id']));
+            if ($state['release_id'] !== $releaseId || !$this->sameIdentity($manifest, $state)
+                || ($manifest['fingerprint'] ?? null) !== $state['fingerprint']
+                || !in_array($state['status'], ['active', 'superseded'], true)) {
+                throw new \InvalidArgumentException('Rollback target has no evidence of successful prior activation.');
+            }
+            return $manifest;
+        });
+        $this->verifyArtifacts($source, $manifest);
+        return $manifest;
+    }
+
+    /** Shared request identity, staged artifact verification and lock/CAS. */
+    private function prepareBuild(string $requestId, array $identity, string $fingerprint, callable $builder): array
+    {
+        $this->assertId($requestId);
+        $releaseId = hash('sha256', $this->json(['request_id' => $requestId] + $identity + ['fingerprint' => $fingerprint]));
+        $registration = $this->locked(function () use ($requestId, $identity, $fingerprint, $releaseId): array {
             $existing = $this->readRequest($requestId);
             if ($existing !== null) {
-                if ($existing['revision_id'] !== $revisionId || $existing['fingerprint'] !== $fingerprint) {
+                if (!$this->sameIdentity($existing, $identity) || $existing['fingerprint'] !== $fingerprint) {
                     throw new \InvalidArgumentException('Request ID already belongs to another immutable snapshot.');
                 }
                 return ['new' => false, 'state' => $this->resolvedStatus($existing)];
             }
-            $state = [
-                'request_id' => $requestId,
-                'revision_id' => $revisionId,
-                'fingerprint' => $fingerprint,
-                'release_id' => $releaseId,
-                'status' => 'building',
+            $state = ['request_id' => $requestId] + $identity + [
+                'fingerprint' => $fingerprint, 'release_id' => $releaseId, 'status' => 'building',
             ];
-            // Write request metadata first, then latest pointer. On an I/O
-            // error before latest is durable, no build can activate. An
-            // operator can submit a new request; don't guess success.
             $this->writeRequest($state);
             $this->atomicJson($this->root.'/latest.json', ['request_id' => $requestId]);
             return ['new' => true, 'state' => $state];
@@ -117,44 +231,14 @@ final class StaticReleaseStore
         if (!$registration['new']) {
             return $registration['state'];
         }
-
         $stage = $this->root.'/staging/'.bin2hex(random_bytes(16));
         try {
-            // Validate before writing public bytes. This is the identical
-            // render() called on edit validation and authorized preview.
-            $document = $this->renderer->renderDocument($title, $canonicalBody, $approvedMediaMap, $trustedThemeCss);
-            $fragment = $document['fragment'];
-            $this->validateAssets($approvedMediaMap, $mediaBytesByPath);
             $this->directory($stage);
             $this->directory($stage.'/public');
-            $this->directory($stage.'/public/assets');
-
-            $cssPath = $document['stylesheet_path'];
-            $assetHashes[$cssPath] = hash('sha256', $trustedThemeCss);
-            $this->writeBytes($stage.'/public'.$cssPath, $trustedThemeCss);
-            foreach ($mediaBytesByPath as $path => $bytes) {
-                $this->directory(dirname($stage.'/public'.$path));
-                $this->writeBytes($stage.'/public'.$path, $bytes);
-            }
-            $page = $document['html'];
-            $this->writeBytes($stage.'/public/index.html', $page);
-            ksort($assetHashes, SORT_STRING);
-            $manifest = [
-                'release_id' => $releaseId,
-                'request_id' => $requestId,
-                'revision_id' => $revisionId,
-                'fingerprint' => $fingerprint,
-                'contract_version' => 1,
-                'routes' => ['/' => 'index.html'],
-                'html_sha256' => hash('sha256', $page),
-                'fragment_sha256' => hash('sha256', $fragment),
-                'asset_sha256' => $assetHashes,
-            ];
+            $manifest = ['release_id' => $releaseId, 'request_id' => $requestId] + $identity
+                + ['fingerprint' => $fingerprint] + $builder($stage);
             $this->writeBytes($stage.'/manifest.json', $this->json($manifest));
             $this->verifyArtifacts($stage, $manifest);
-
-            // Promotion to an immutable completed release is serialized with
-            // request preparation; only activation selects it for visibility.
             return $this->locked(function () use ($requestId, $releaseId, $stage): array {
                 $state = $this->requireRequest($requestId);
                 if ($this->latestRequestId() !== $requestId) {
@@ -163,10 +247,13 @@ final class StaticReleaseStore
                     $this->removeStage($stage);
                     return $state;
                 }
-                if (is_dir($this->releasePath($releaseId))) {
-                    throw new \RuntimeException('Unexpected release collision.');
+                if ($state['status'] !== 'building') {
+                    // An explicitly abandoned builder cannot promote later,
+                    // even if its request remains the latest authorized ID.
+                    $this->removeStage($stage);
+                    return $this->resolvedStatus($state);
                 }
-                if (!rename($stage, $this->releasePath($releaseId))) {
+                if (is_dir($this->releasePath($releaseId)) || !rename($stage, $this->releasePath($releaseId))) {
                     throw new \RuntimeException('Could not finalize staged release.');
                 }
                 $state['status'] = 'prepared';
@@ -176,6 +263,49 @@ final class StaticReleaseStore
         } catch (\Throwable $failure) {
             $this->removeStage($stage);
             return $this->recordFailure($requestId, $failure);
+        }
+    }
+
+    private function sameIdentity(array $a, array $b): bool
+    {
+        return isset($a['snapshot_id'], $b['snapshot_id'])
+            ? $a['snapshot_id'] === $b['snapshot_id'] && !isset($a['revision_id']) && !isset($b['revision_id'])
+            : !isset($a['snapshot_id']) && !isset($b['snapshot_id'])
+              && isset($a['revision_id'], $b['revision_id']) && $a['revision_id'] === $b['revision_id'];
+    }
+
+    private function normalizedAssets(array $media, array $bytesByPath): array
+    {
+        ksort($media, SORT_STRING);
+        foreach ($media as &$record) {
+            if (is_array($record)) {
+                ksort($record, SORT_STRING);
+            }
+        }
+        unset($record);
+        ksort($bytesByPath, SORT_STRING);
+        $hashes = [];
+        foreach ($bytesByPath as $path => $bytes) {
+            if (!is_string($bytes)) {
+                throw new \InvalidArgumentException('Asset source must contain immutable bytes.');
+            }
+            $hashes[$path] = hash('sha256', $bytes);
+        }
+        return [$media, $bytesByPath, $hashes];
+    }
+
+    private function writeArtifact(string $stage, string $path, string $bytes): void
+    {
+        $this->assertArtifactPath($path);
+        $file = $stage.'/public/'.$path;
+        $this->directory(dirname($file));
+        $this->writeBytes($file, $bytes);
+    }
+
+    private function assertArtifactPath(string $path): void
+    {
+        if (!preg_match('~\A(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.(?:html|png|css|xml|txt)\z~D', $path)) {
+            throw new \RuntimeException('Unsafe release artifact path.');
         }
     }
 
@@ -207,7 +337,7 @@ final class StaticReleaseStore
                 $manifest = $this->readJson($release.'/manifest.json');
                 if (($manifest['release_id'] ?? null) !== $releaseId
                     || ($manifest['request_id'] ?? null) !== $requestId
-                    || ($manifest['revision_id'] ?? null) !== $state['revision_id']
+                    || !$this->sameIdentity($manifest, $state)
                     || ($manifest['fingerprint'] ?? null) !== $state['fingerprint']) {
                     throw new \RuntimeException('Release manifest does not match requested publication.');
                 }
@@ -272,12 +402,47 @@ final class StaticReleaseStore
         });
     }
 
+    /**
+     * Explicit crash recovery. The caller must hold exclusive publication
+     * authority and KNOW no live builder owns this interrupted request.
+     * Never rerun it automatically with different snapshot/theme/asset bytes.
+     */
+    public function abandonInterruptedBuilding(string $requestId): array
+    {
+        $this->assertId($requestId);
+        return $this->locked(function () use ($requestId): array {
+            $state = $this->resolvedStatus($this->requireRequest($requestId));
+            if ($state['status'] === 'building') {
+                $state['status'] = 'failed';
+                $state['error_reason'] = 'interrupted_build';
+                $this->writeRequest($state);
+            }
+            return $state;
+        });
+    }
+
     private function resolvedStatus(array $state): array
     {
         $active = $this->active();
         if ($active !== null && $active['request_id'] === $state['request_id'] && $active['release_id'] === $state['release_id']) {
+            if (!$this->sameIdentity($active, $state) || ($active['fingerprint'] ?? null) !== $state['fingerprint']) {
+                throw new \RuntimeException('Active publication identity is inconsistent.');
+            }
+            $repair = $state['status'] !== 'active' || isset($state['error_reason']);
             $state['status'] = 'active';
             unset($state['error_reason']);
+            // All callers of resolvedStatus hold the site lock. The active
+            // manifest proves a successful rename even if process interruption
+            // prevented the request-state write. Repair that historical receipt
+            // so a later rollback can identify this as a previously active release.
+            if ($repair) {
+                try {
+                    $this->writeRequest($state);
+                } catch (\Throwable) {
+                    // Origin remains authoritative even if metadata storage is
+                    // temporarily unavailable. A later status call can retry.
+                }
+            }
         } elseif ($state['status'] === 'active') {
             // A later successfully activated release replaced this one.
             $state['status'] = 'superseded';
@@ -293,7 +458,8 @@ final class StaticReleaseStore
         return $this->locked(function () use ($requestId, $failure): array {
             $state = $this->requireRequest($requestId);
             $resolved = $this->resolvedStatus($state);
-            if ($resolved['status'] === 'active' || $resolved['status'] === 'superseded') {
+            if ($resolved['status'] === 'active' || $resolved['status'] === 'superseded'
+                || ($resolved['status'] === 'failed' && ($resolved['error_reason'] ?? null) === 'interrupted_build')) {
                 // Do not claim failure if origin activation already succeeded.
                 return $resolved;
             }
@@ -307,13 +473,14 @@ final class StaticReleaseStore
         });
     }
 
-    private function validateAssets(array $media, array $bytesByPath): void
+    private function validateAssets(array $media, array $bytesByPath, bool $requireOne = true): void
     {
-        if (count($media) !== 1 || array_keys($media) !== array_keys($bytesByPath)) {
+        if (count($media) > 1 || ($requireOne && count($media) !== 1) || array_keys($media) !== array_keys($bytesByPath)) {
             throw new RenderValidationException('invalid_assets', 'Spike requires one approved immutable PNG.');
         }
         foreach ($media as $path => $record) {
-            if (!is_string($path) || !preg_match('~\A/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.png\z~D', $path)) {
+            if (!is_string($path) || !is_array($record) || (!$requireOne && $path !== '/fixtures/kern-sample.png')
+                || !preg_match('~\A/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.png\z~D', $path)) {
                 throw new RenderValidationException('unsafe_media_url', 'Invalid asset path.');
             }
             $bytes = $bytesByPath[$path];
@@ -330,19 +497,102 @@ final class StaticReleaseStore
 
     private function verifyArtifacts(string $release, array $manifest): void
     {
+        if (isset($manifest['snapshot_id'])) {
+            $this->verifySiteArtifacts($release, $manifest);
+            return;
+        }
         $index = $release.'/public/index.html';
         if (!is_file($index) || is_link($index) || hash_file('sha256', $index) !== $manifest['html_sha256']) {
             throw new \RuntimeException('Static index checksum mismatch.');
         }
         foreach ($manifest['asset_sha256'] as $path => $hash) {
-            if (!is_string($path)
-                || !preg_match('~\A/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.(?:png|css)\z~D', $path)) {
+            if (!is_string($path) || !preg_match('~\A/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.(?:png|css)\z~D', $path)) {
                 throw new \RuntimeException('Invalid asset manifest path.');
             }
             $file = $release.'/public'.$path;
             if (!is_file($file) || is_link($file) || hash_file('sha256', $file) !== $hash) {
                 throw new \RuntimeException('Static asset checksum mismatch.');
             }
+        }
+    }
+
+    private function verifySiteArtifacts(string $release, array $manifest): void
+    {
+        if (($manifest['schema_version'] ?? null) !== 1
+            || !isset($manifest['routes']['/'], $manifest['routes']['/404'])
+            || ($manifest['fallback'] ?? null) !== ['path'=>'/404', 'status'=>404, 'artifact'=>'404.html']
+            || !is_array($manifest['artifact_sha256'] ?? null) || !is_array($manifest['asset_sha256'] ?? null)
+            || !is_array($manifest['items'] ?? null) || !is_array($manifest['redirects'] ?? null)
+            || array_keys($manifest['items']) !== array_keys($manifest['routes'])) {
+            throw new \RuntimeException('Invalid full-site release manifest.');
+        }
+        SiteRoutePolicy::origin($manifest['origin']);
+        $expected = ['sitemap.xml', 'robots.txt'];
+        foreach ($manifest['routes'] as $path => $route) {
+            SiteRoutePolicy::path($path, true);
+            $artifact = SiteRoutePolicy::artifact($path);
+            $status = $path === '/404' ? 404 : 200;
+            if (($route['status'] ?? null) !== $status || ($route['artifact'] ?? null) !== $artifact) {
+                throw new \RuntimeException('Invalid route artifact mapping.');
+            }
+            $item = $manifest['items'][$path];
+            SiteRoutePolicy::identifier($item['id']);
+            SiteRoutePolicy::identifier($item['revision_id']);
+            $expected[] = $artifact;
+        }
+        foreach ($manifest['redirects'] as $source => $redirect) {
+            SiteRoutePolicy::path($source);
+            $destination = $redirect['location'] ?? '';
+            SiteRoutePolicy::path($destination);
+            if ($source === '/' || ($redirect['status'] ?? null) !== 301 || isset($manifest['routes'][$source])
+                || ($manifest['routes'][$destination]['status'] ?? null) !== 200) {
+                throw new \RuntimeException('Invalid retained redirect mapping.');
+            }
+        }
+        foreach ($manifest['asset_sha256'] as $path => $digest) {
+            if (!is_string($path) || !preg_match('~\A/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.(?:png|css)\z~D', $path)
+                || ($manifest['artifact_sha256'][ltrim($path, '/')] ?? null) !== $digest) {
+                throw new \RuntimeException('Asset and artifact manifest disagree.');
+            }
+            $expected[] = ltrim($path, '/');
+        }
+        sort($expected, SORT_STRING);
+        $declared = array_keys($manifest['artifact_sha256']);
+        sort($declared, SORT_STRING);
+        if ($declared !== $expected) {
+            throw new \RuntimeException('Artifact manifest does not match declared public routes/assets.');
+        }
+        // Reject unexpected files/symlinks as well as missing or changed bytes.
+        $public = $release.'/public';
+        if (is_link($public) || !is_dir($public)) {
+            throw new \RuntimeException('Invalid release public directory.');
+        }
+        $actual = [];
+        $tree = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($public, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::SELF_FIRST,
+        );
+        foreach ($tree as $entry) {
+            if ($entry->isLink()) {
+                throw new \RuntimeException('Symlink inside public release.');
+            }
+            if ($entry->isDir()) {
+                continue;
+            }
+            if (!$entry->isFile()) {
+                throw new \RuntimeException('Unexpected public artifact type.');
+            }
+            $path = substr($entry->getPathname(), strlen($public) + 1);
+            $this->assertArtifactPath($path);
+            if (!isset($manifest['artifact_sha256'][$path])
+                || hash_file('sha256', $entry->getPathname()) !== $manifest['artifact_sha256'][$path]) {
+                throw new \RuntimeException('Unexpected or modified public artifact.');
+            }
+            $actual[] = $path;
+        }
+        sort($actual, SORT_STRING);
+        if ($actual !== $declared) {
+            throw new \RuntimeException('A declared public artifact is missing.');
         }
     }
 

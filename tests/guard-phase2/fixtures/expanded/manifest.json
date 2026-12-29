@@ -1,0 +1,289 @@
+{
+  "version": 1,
+  "origin": "Actual pinned Gutenberg serialize() outputs provided by Quill; exact bytes, no synthetic positive hand markup.",
+  "positive": [
+    {
+      "path": "all-blocks.html",
+      "sha256": "559ee7aef8efc282a2260359ecfd8a1527d99e4c8d98efefa647319675a94ac1",
+      "bytes": 2111,
+      "description": "13 registered types; group/list nesting, local buttons, quote/cite, columns, separator/spacer"
+    },
+    {
+      "path": "columns-50.html",
+      "sha256": "a2e7d6a4f48451432e89e81e5883af931aa0a5831af5a3e5b76a3790538a4a1e",
+      "bytes": 430,
+      "description": "Actual explicit 50% column width variant"
+    },
+    {
+      "path": "empty-paragraph.html",
+      "sha256": "2f59bce9d7bb9687def305689da57e9d2f65a70e06657df5b60b37075342482c",
+      "bytes": 52,
+      "description": "Actual empty paragraph serialization"
+    },
+    {
+      "path": "edited-blocks.html",
+      "sha256": "528ca3e0b28e4f9a0530849f4fc4006e19509dd7df162d932518d8f15ecbe95c",
+      "bytes": 2227,
+      "description": "Actual browser edited nested list, button, quote and clipboard result from Quill"
+    }
+  ],
+  "reject": [
+    {
+      "id": "button-javascript",
+      "path": "reject/button-javascript.html",
+      "sha256": "8be1ccebb55c5ed19718d1cc46d4922b03793a39a01fe597457ed28bf54e24aa",
+      "description": "disallowed active scheme; inert no-op",
+      "expected_status": 422
+    },
+    {
+      "id": "button-encoded-javascript",
+      "path": "reject/button-encoded-javascript.html",
+      "sha256": "2fbd455c43aee48086eb83f746050989fbed11d505947bc0a06f0ec485c23d9f",
+      "description": "encoded unsafe URL",
+      "expected_status": 422
+    },
+    {
+      "id": "button-control-url",
+      "path": "reject/button-control-url.html",
+      "sha256": "4d38ed496ee8bb352553da119b7269f4b2d1ffebda7c67501f4da364f790754e",
+      "description": "encoded control in URL",
+      "expected_status": 422
+    },
+    {
+      "id": "button-data-url",
+      "path": "reject/button-data-url.html",
+      "sha256": "d15c37395adb253328fd9f57513d82a1f1347ea8cd9b10a14d1d1603195be981",
+      "description": "unapproved data scheme",
+      "expected_status": 422
+    },
+    {
+      "id": "button-protocol-relative",
+      "path": "reject/button-protocol-relative.html",
+      "sha256": "76f332bf731535794fbd7b6e76d5465b4bc861fb72c6369e0b742ee77d30b922",
+      "description": "unapproved protocol-relative host",
+      "expected_status": 422
+    },
+    {
+      "id": "button-path-traversal",
+      "path": "reject/button-path-traversal.html",
+      "sha256": "3a059477d88974eac5759cc3048ef75e694527fe0756a9b9d0fbd52ce546a0c3",
+      "description": "ambiguous traversal path",
+      "expected_status": 422
+    },
+    {
+      "id": "button-external-url",
+      "path": "reject/button-external-url.html",
+      "sha256": "7e1a39b00896aeabce38e9581e3e6ff93191532fa20aca2353189ef310ef7664",
+      "description": "2A button target must be site-relative; reserved invalid host never fetched",
+      "expected_status": 422
+    },
+    {
+      "id": "button-query",
+      "path": "reject/button-query.html",
+      "sha256": "70a8799fde811052e633c3c3741a080fa738ab84c298a31c525cf97a6d149312",
+      "description": "query not in approved button route grammar",
+      "expected_status": 422
+    },
+    {
+      "id": "button-fragment",
+      "path": "reject/button-fragment.html",
+      "sha256": "b321db82d95aefe491fb20ef782858b62516706bd52e36a5805cf68dfee4fe7e",
+      "description": "fragment not in approved button route grammar",
+      "expected_status": 422
+    },
+    {
+      "id": "button-percent",
+      "path": "reject/button-percent.html",
+      "sha256": "f74797bd8fbddfd3f44420195867a99e00889b35f0fae120e5ae1366e31d4091",
+      "description": "encoded route delimiter not supported",
+      "expected_status": 422
+    },
+    {
+      "id": "button-reserved-admin",
+      "path": "reject/button-reserved-admin.html",
+      "sha256": "f9bc90473abf06c991a173b55f8cbb812f1585b5858050020ddbb183f9c96b4a",
+      "description": "not an allowed public route target",
+      "expected_status": 422
+    },
+    {
+      "id": "button-event",
+      "path": "reject/button-event.html",
+      "sha256": "7c778b678e95ee30a5d285c3c191588f8b474c00c2f9c6b96899f4e27e8a1aaa",
+      "description": "unapproved event attribute",
+      "expected_status": 422
+    },
+    {
+      "id": "list-event",
+      "path": "reject/list-event.html",
+      "sha256": "dea0f46ae323504707b18087a6984707cd50fd19dd126b331d3ff98c664a2da4",
+      "description": "unapproved list-item event attribute",
+      "expected_status": 422
+    },
+    {
+      "id": "quote-cite-event",
+      "path": "reject/quote-cite-event.html",
+      "sha256": "9673eb31d925fdfa0a89ab2f827c0275d022fe8a788d7e785027834df76fb14d",
+      "description": "unapproved cite event attribute",
+      "expected_status": 422
+    },
+    {
+      "id": "quote-unknown-raw-element",
+      "path": "reject/quote-unknown-raw-element.html",
+      "sha256": "e30749dd2b6ae94c3dcd674b890e85405935f68d7b04bdfa4035922d36c2908c",
+      "description": "unsupported inert script-shaped element",
+      "expected_status": 422
+    },
+    {
+      "id": "separator-event",
+      "path": "reject/separator-event.html",
+      "sha256": "50bd92788dadb86a225b5871674e8d6b0735167922ac829c6bc12908438fabad",
+      "description": "unapproved separator event attribute",
+      "expected_status": 422
+    },
+    {
+      "id": "spacer-inline-css",
+      "path": "reject/spacer-inline-css.html",
+      "sha256": "c0f3b122d5c866d4248dadb5d0987748d3628fea70cf65841c29637640feef15",
+      "description": "arbitrary CSS and unapproved asset reference; never fetched",
+      "expected_status": 422
+    },
+    {
+      "id": "spacer-attribute-style-mismatch",
+      "path": "reject/spacer-attribute-style-mismatch.html",
+      "sha256": "2db9d9b3c8463ced5f1bc8e7360fc2c5f3a4f5142cd19ff647e638df17278a79",
+      "description": "declared spacer size and static markup disagree",
+      "expected_status": 422
+    },
+    {
+      "id": "spacer-unsafe-attribute",
+      "path": "reject/spacer-unsafe-attribute.html",
+      "sha256": "b157440f5ee10fed960c093cee1a12bd99d31d6e5dc4bcde271f16366b241d48",
+      "description": "invalid height token",
+      "expected_status": 422
+    },
+    {
+      "id": "list-mismatched-close",
+      "path": "reject/list-mismatched-close.html",
+      "sha256": "6809816e42162d9ca59f50c6089380dc14aa52530ad70cde559861655db9b074",
+      "description": "mismatched closing delimiter within supported structure",
+      "expected_status": 422
+    },
+    {
+      "id": "list-invalid-child",
+      "path": "reject/list-invalid-child.html",
+      "sha256": "699cdbd5918d757d06815df65a7f073e500af189d5d4bfddc3436f80440f14f7",
+      "description": "list cannot contain bare paragraph child",
+      "expected_status": 422
+    },
+    {
+      "id": "unsupported-block-appended",
+      "path": "reject/unsupported-block-appended.html",
+      "sha256": "fa16dada617d5f095d526c4d646211f49b37d27e0b2c32f59e462b75a5f52df7",
+      "description": "unsupported registered type in group",
+      "expected_status": 422
+    },
+    {
+      "id": "column-style-mismatch",
+      "path": "reject/column-style-mismatch.html",
+      "sha256": "786bbe04ca22775180a4ff06b7036198c8cdf68df811ef63e5016f67ec5d70c3",
+      "description": "declared column width and markup disagree",
+      "expected_status": 422
+    },
+    {
+      "id": "column-arbitrary-css",
+      "path": "reject/column-arbitrary-css.html",
+      "sha256": "3cbfdf86876bf8a300abd92cff512e357608ac49b26c8adcc49bab9a5d1bf87d",
+      "description": "unsupported column inline CSS beyond width token",
+      "expected_status": 422
+    },
+    {
+      "id": "column-url-css",
+      "path": "reject/column-url-css.html",
+      "sha256": "d699d2fcc666fbc77cd76e8d0fcf5a537f863cbc9d21257a81ec3fc1928fe7fd",
+      "description": "unapproved CSS URL; never fetched",
+      "expected_status": 422
+    },
+    {
+      "id": "column-sum-not100",
+      "path": "reject/column-sum-not100.html",
+      "sha256": "9db7e4020a559e3810dfe1fc75136f83bd65f360486bc338ec31c97a59f962d0",
+      "description": "explicit column widths must sum to 100%",
+      "expected_status": 422
+    },
+    {
+      "id": "column-width-zero",
+      "path": "reject/column-width-zero.html",
+      "sha256": "ade7da5482f6f440c880b57b64493a015a986be065f0b8a66e1dd2590d9060f8",
+      "description": "column width below integer bounds",
+      "expected_status": 422
+    },
+    {
+      "id": "column-width-over100",
+      "path": "reject/column-width-over100.html",
+      "sha256": "3a7c5fcfb62dd049e1815ffa6d20471c6a989f9a11eaec041c21c73c82830ba3",
+      "description": "column width above integer bounds",
+      "expected_status": 422
+    },
+    {
+      "id": "column-mixed-default-explicit",
+      "path": "reject/column-mixed-default-explicit.html",
+      "sha256": "fec3226ea4d9f3e437f5220567635410c324c11342568abb5612a7c571bd61c7",
+      "description": "cannot mix explicit/default widths",
+      "expected_status": 422
+    },
+    {
+      "id": "spacer-size-over256",
+      "path": "reject/spacer-size-over256.html",
+      "sha256": "3d23e90309c108d7bcab32c19d6b6ef9f3965158d7d6a711e8cbb2093812cc00",
+      "description": "spacer height exceeds 256px token max",
+      "expected_status": 422
+    },
+    {
+      "id": "spacer-size-negative",
+      "path": "reject/spacer-size-negative.html",
+      "sha256": "231fee0a3248858de3dda8702538a3ae72f24f8f46b94ee0dca7dd5debc0c76e",
+      "description": "negative spacer height rejected",
+      "expected_status": 422
+    },
+    {
+      "id": "spacer-aria-hidden-mismatch",
+      "path": "reject/spacer-aria-hidden-mismatch.html",
+      "sha256": "b81619359b38d91e7a83d327b82b5dc0479baa1ef96436da38fa47b6fef68bde",
+      "description": "stock spacer required aria-hidden markup",
+      "expected_status": 422
+    },
+    {
+      "id": "quote-nonparagraph-child",
+      "path": "reject/quote-nonparagraph-child.html",
+      "sha256": "c9328f15a3921d94d6bfc1b2e45f8b777725dcb3f7c578dec180245ab089a225",
+      "description": "quote may contain only paragraph children",
+      "expected_status": 422
+    },
+    {
+      "id": "standalone-list-item",
+      "path": "reject/standalone-list-item.html",
+      "sha256": "fdfdaec5e031c5111cecc38d2f8bcb00962b0829ac360d72ae0600f7635b6ee3",
+      "description": "list-item must have list parent",
+      "expected_status": 422
+    },
+    {
+      "id": "standalone-button",
+      "path": "reject/standalone-button.html",
+      "sha256": "e08169b5ade1b9caa9fa5b660e97580bcd92d3c84195ee9ea5f44ab75e18874a",
+      "description": "button must have buttons parent",
+      "expected_status": 422
+    },
+    {
+      "id": "standalone-column",
+      "path": "reject/standalone-column.html",
+      "sha256": "10c668feff60ab6a00b39ff2d131e6fa00baf3da7f1a3a7f1c558b35cdfdc95d",
+      "description": "column must have columns parent",
+      "expected_status": 422
+    }
+  ],
+  "canonical_recovery": {
+    "path": "noncanonical-whitespace.html",
+    "sha256": "b94c00a5a8b524e1e7cdbac662a42f980e318f89b996feac7f69c0af6412a125",
+    "expected": "Reject at API OR explicit supported recovery with original immutable bytes, no silent data loss. Do not mark canonical parity proven solely by safe renderer."
+  }
+}

@@ -1,0 +1,263 @@
+<?php
+
+namespace App\Domain\Publishing;
+
+use App\Domain\Content\DemoFixture;
+use App\Domain\Content\Fixture;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
+use RuntimeException;
+use stdClass;
+
+/**
+ * The durable request freezes exact revision IDs, routes, metadata, and bodies
+ * before rendering. The active origin manifest is authoritative. The local
+ * PostgreSQL pointer is a recoverable projection, not another commit point.
+ */
+final class SitePublicationService
+{
+    public function __construct(private readonly BlockRenderer $renderer,private readonly SiteSnapshot $snapshots) {}
+
+    public function publish(string $requestId, array $selection,array $archives,int $author): array
+    {
+        $selection=array_map(fn($pick)=>['id'=>strtolower($pick['id']),'revision_id'=>strtolower($pick['revision_id'])],$selection);
+        $archives=array_map('strtolower',$archives);
+        usort($selection,fn($a,$b)=>strcmp($a['id'],$b['id']) ?: strcmp($a['revision_id'],$b['revision_id']));
+        sort($archives);
+        $fingerprint=$this->fingerprint(['publish',$selection,$archives]);
+        return $this->locked(function () use($requestId,$selection,$archives,$fingerprint,$author) {
+            $store=$this->store();
+            $active=$this->reconcile($store);
+            $known=$this->request($requestId);
+            if ($known!==null) {
+                $this->sameRequest($known,$fingerprint);
+                return $this->continueRequest($known,$store);
+            }
+            abort_if($this->storeStatus($store,$requestId)!==null,409,'Request ID is already used by another publication.');
+            // Don't mix a legacy one-page manifest with site selection.
+            $previous=$this->activeMap($active);
+            $snapshot=DB::transaction(fn()=>$this->snapshots->freeze($selection,$archives,$previous));
+            $snapshotId=(string)Str::uuid();
+            $assets=$this->assetIdentity();
+            $known=DB::transaction(function () use($requestId,$selection,$archives,$fingerprint,$author,$snapshot,$snapshotId,$assets) {
+                DB::table('site_publication_requests')->insert([
+                    'request_id'=>$requestId,'snapshot_id'=>$snapshotId,'kind'=>'publish','fingerprint'=>$fingerprint,
+                    'snapshot'=>$this->encode($snapshot),'theme_sha256'=>$assets['theme_sha256'],'image_sha256'=>$assets['image_sha256'],'media_metadata'=>$assets['media_metadata'],'selection'=>$this->encode($selection),'archive_ids'=>$this->encode($archives),'author_id'=>$author,
+                ]);
+                return $this->request($requestId);
+            });
+            return $this->continueRequest($known,$store);
+        });
+    }
+
+    public function rollback(string $requestId,string $releaseId,int $author): array
+    {
+        $fingerprint=$this->fingerprint(['rollback',$releaseId]);
+        return $this->locked(function () use($requestId,$releaseId,$author,$fingerprint) {
+            $store=$this->store(); $this->reconcile($store);
+            $known=$this->request($requestId);
+            if ($known!==null) { $this->sameRequest($known,$fingerprint); return $this->continueRequest($known,$store); }
+            abort_if($this->storeStatus($store,$requestId)!==null,409,'Request ID is already used by another publication.');
+            try { $source=$store->releaseManifest($releaseId); }
+            catch (InvalidArgumentException|RenderValidationException $e) { throw ValidationException::withMessages(['release_id'=>'Unknown or unverified prior site release.']); }
+            $snapshotId=$source['snapshot_id']??null;
+            $previous=DB::table('site_publication_requests')->where('snapshot_id',$snapshotId)->orderBy('sequence')->first();
+            if (!$previous || !is_string($snapshotId)) throw ValidationException::withMessages(['release_id'=>'Prior release has no matching frozen snapshot.']);
+            DB::transaction(fn()=>DB::table('site_publication_requests')->insert([
+                'request_id'=>$requestId,'snapshot_id'=>$snapshotId,'kind'=>'rollback','fingerprint'=>$fingerprint,
+                'snapshot'=>$previous->snapshot,'theme_sha256'=>$previous->theme_sha256,'image_sha256'=>$previous->image_sha256,'media_metadata'=>$previous->media_metadata,'selection'=>'[]','archive_ids'=>'[]','source_release_id'=>$releaseId,'author_id'=>$author,
+            ]));
+            return $this->continueRequest($this->request($requestId),$store);
+        });
+    }
+
+    public function status(string $requestId): array
+    {
+        return $this->locked(function () use($requestId) {
+            $store=$this->store(); $active=$this->reconcile($store); $request=$this->request($requestId);
+            abort_if($request===null,404);
+            return $this->response($request,$store,$active);
+        });
+    }
+
+    public function latest(): ?array
+    {
+        return $this->locked(function () {
+            $store=$this->store(); $active=$this->reconcile($store); $request=$this->latestRequest();
+            return $request===null?null:$this->response($request,$store,$active);
+        });
+    }
+
+    public function liveState(): array
+    {
+        return $this->locked(function () {
+            $store=$this->store(); $active=$this->reconcile($store); $request=$this->latestRequest();
+            return ['is_site'=>isset($active['snapshot_id']), 'published_revisions'=>$this->activeMap($active),
+                'latest_publication'=>$request===null?null:$this->response($request,$store,$active)];
+        });
+    }
+
+    public function preview(string $pageId,string $revisionId): string
+    {
+        return $this->locked(function () use($pageId,$revisionId) {
+            $store=$this->store(); $active=$this->reconcile($store);
+            $map=$this->activeMap($active);
+            $revision=DB::table('content_revisions')->where('item_id',$pageId)->where('id',$revisionId)->first();
+            abort_if($revision===null,404);
+            if ($map===[]) {
+                foreach (DemoFixture::items() as $row) {
+                    if (in_array($row['path'],['/','/404'],true)) {
+                        $map[$row['id']]=DB::table('content_items')->where('id',$row['id'])->value('draft_revision_id');
+                    }
+                }
+            }
+            $map[$pageId]=$revisionId;
+            $snapshot=$this->snapshots->build($map);
+            return (new SiteReleasePlanner($this->renderer))->preview($snapshot,$revision->path,config('kern.fixture_media'),$this->css());
+        });
+    }
+
+    private function continueRequest(stdClass $request, StaticReleaseStore $store): array
+    {
+        $known=$this->storeStatus($store,$request->request_id);
+        $latest=$this->latestRequest();
+        if ($latest->request_id===$request->request_id && !$this->failure($request->request_id)) {
+            if (($known['status']??null)==='building') {
+                // Exclusive advisory ownership means the previous building
+                // process exited. Never rebuild it using changed inputs.
+                $store->abandonInterruptedBuilding($request->request_id);
+            } elseif (($known['status']??null)==='prepared') {
+                $store->activate($request->request_id,$known['release_id']);
+            } elseif ($known===null) {
+                if ($request->kind==='rollback') {
+                    $store->rollbackSite($request->request_id,$request->source_release_id);
+                } else {
+                    $assets=$this->assetIdentity();
+                    if ($assets['theme_sha256']!==$request->theme_sha256 || $assets['image_sha256']!==$request->image_sha256 ||
+                        json_decode($assets['media_metadata'],true)!==json_decode($request->media_metadata,true)) {
+                        $this->recordFailure($request->request_id,'frozen_assets_changed');
+                    } else {
+                        $store->publishSite($request->request_id,$request->snapshot_id,json_decode($request->snapshot,true,512,JSON_THROW_ON_ERROR),
+                            config('kern.fixture_media'),[Fixture::MEDIA_PATH=>$assets['image']],$assets['css']);
+                    }
+                }
+            }
+        }
+        return $this->response($request,$store,$this->reconcile($store));
+    }
+
+    private function response(stdClass $request,StaticReleaseStore $store,?array $active): array
+    {
+        $state=$this->storeStatus($store,$request->request_id);
+        // A GET does not activate a release. However, while holding the same
+        // advisory lock we can conclusively identify a dead, interrupted
+        // builder and mark it failed so the editor can make a fresh request.
+        $failure=$this->failure($request->request_id);
+        if (($state['status']??null)==='building') $state=$store->abandonInterruptedBuilding($request->request_id);
+        if (!$state && !$failure) {
+            $this->recordFailure($request->request_id,'interrupted_before_build');
+            $failure='interrupted_before_build';
+        }
+        $confirmed=$state && $state['status']==='active' &&
+            ($active['request_id']??null)===$request->request_id && ($active['snapshot_id']??null)===$request->snapshot_id &&
+            ($active['release_id']??null)===($state['release_id']??null);
+        $status=$confirmed?'published':((!$state||in_array($state['status'],['building','prepared','active'],true))?'pending':'failed');
+        if ($failure) $status='failed';
+        if ($status==='pending' && $this->latestRequest()?->request_id!==$request->request_id) $status='failed';
+        return [
+            'request_id'=>$request->request_id,'snapshot_id'=>$request->snapshot_id,'status'=>$status,
+            'release_id'=>$confirmed?$active['release_id']:null,'active_release_id'=>$active['release_id']??null,
+            'selection'=>json_decode($request->selection,true,512,JSON_THROW_ON_ERROR),
+            'archive_ids'=>json_decode($request->archive_ids,true,512,JSON_THROW_ON_ERROR),
+            'published_revisions'=>(object)$this->activeMap($active),
+            'error_reason'=>$status==='failed'?($failure??$state['error_reason']??$state['status']??'superseded'):null,
+        ];
+    }
+
+    private function reconcile(StaticReleaseStore $store): ?array
+    {
+        $active=$store->active();
+        if ($active===null) {
+            if (DB::table('content_items')->whereNotNull('published_revision_id')->exists())
+                throw new RuntimeException('Active origin missing; explicit publication recovery is required.');
+            return null;
+        }
+        if (!isset($active['snapshot_id'])) return null; // legacy Phase 1 fixture only
+        $map=$this->activeMap($active);
+        $request=$this->request($active['request_id']??'');
+        if (!$request || $request->snapshot_id!==$active['snapshot_id']) throw new RuntimeException('Active site has no matching frozen request.');
+        // Verify the entire active path/revision map against the durable frozen
+        // snapshot, not merely the snapshot ID echoed by filesystem state.
+        $snapshot=json_decode($request->snapshot,true,512,JSON_THROW_ON_ERROR);
+        $snapshotHash=hash('sha256',json_encode($snapshot,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES)."\n");
+        if (($active['snapshot_sha256']??null)!==$snapshotHash) throw new RuntimeException('Active manifest snapshot digest differs.');
+        $expected=[];
+        foreach ($snapshot['items'] as $row) $expected[$row['path']]=[$row['id'],$row['revision_id']];
+        $actual=[];
+        foreach ($active['items'] as $path=>$row) $actual[$path]=[$row['id'],$row['revision_id']];
+        ksort($expected); ksort($actual);
+        if ($expected!==$actual) throw new RuntimeException('Active manifest differs from the frozen revision selection.');
+        DB::transaction(function () use($map,$actual) {
+            foreach ($map as $id=>$rev) {
+                if (!DB::table('content_revisions')->where('item_id',$id)->where('id',$rev)->exists()) throw new RuntimeException('Active release has an unknown revision.');
+            }
+            // Preserve historical URL ownership even across rollback; a path
+            // may be a live route, a future draft route, or an old alias.
+            foreach ($actual as $path=>[$id,$rev]) {
+                $owner=DB::table('content_routes')->where('path',$path)->first();
+                if ($owner && $owner->item_id!==$id) throw new RuntimeException('Active path is reserved by another item.');
+                $draftPath=DB::table('content_items as i')->join('content_revisions as r','i.draft_revision_id','=','r.id')->where('i.id',$id)->value('r.path');
+                DB::table('content_routes')->upsert([['path'=>$path,'item_id'=>$id,'kind'=>$draftPath===$path?'draft':'retained','ever_published'=>true]],['path'],['kind','ever_published']);
+            }
+            $old=DB::table('content_items')->whereNotNull('published_revision_id')->pluck('published_revision_id','id')->all();
+            foreach ($old as $id=>$rev) if (!isset($map[$id])) DB::table('content_items')->where('id',$id)->update(['published_revision_id'=>null]);
+            foreach ($map as $id=>$rev) if (($old[$id]??null)!==$rev) DB::table('content_items')->where('id',$id)->update(['published_revision_id'=>$rev]);
+        });
+        return $active;
+    }
+
+    private function activeMap(?array $active): array
+    {
+        $map=[];
+        foreach ($active['items']??[] as $row) $map[$row['id']]=$row['revision_id'];
+        ksort($map);
+        return $map;
+    }
+
+    private function locked(callable $fn): mixed
+    {
+        // Same ordered site-level lock as content route writers; the session
+        // lock survives the commit that makes the frozen request durable.
+        DB::select('SELECT pg_advisory_lock(527164,1)');
+        try { return $fn(); } finally { DB::select('SELECT pg_advisory_unlock(527164,1)'); }
+    }
+
+    private function store(): StaticReleaseStore { return new StaticReleaseStore(config('kern.release_root'),$this->renderer); }
+    private function css(): string { return app(PublicationService::class)->themeCss(); }
+    private function request(string $id): ?stdClass { if (!Str::isUuid($id)) return null; return DB::table('site_publication_requests')->where('request_id',$id)->first(); }
+    private function latestRequest(): ?stdClass { return DB::table('site_publication_requests')->orderByDesc('sequence')->first(); }
+    private function encode(array $data): string { return json_encode($data,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE); }
+    private function fingerprint(array $data): string { return hash('sha256',$this->encode($data)); }
+    private function sameRequest(stdClass $request,string $fingerprint): void { abort_unless(hash_equals($request->fingerprint,$fingerprint),409,'Request ID already belongs to another frozen operation.'); }
+
+    private function assetIdentity(): array
+    {
+        $image=file_get_contents(public_path(ltrim(Fixture::MEDIA_PATH,'/')));
+        if (!is_string($image)) throw new RuntimeException('Approved media fixture unavailable.');
+        $css=$this->css();
+        return ['image'=>$image,'css'=>$css,'theme_sha256'=>hash('sha256',$css),'image_sha256'=>hash('sha256',$image),
+            'media_metadata'=>$this->encode(config('kern.fixture_media'))];
+    }
+    private function failure(string $id): ?string { return DB::table('site_publication_failures')->where('request_id',$id)->value('reason'); }
+    private function recordFailure(string $id,string $reason): void {
+        DB::table('site_publication_failures')->insertOrIgnore(['request_id'=>$id,'reason'=>$reason]);
+    }
+
+    private function storeStatus(StaticReleaseStore $store,string $requestId): ?array
+    {
+        try { return $store->status($requestId); }
+        catch (InvalidArgumentException $e) { if ($e->getMessage()==='Unknown publication request.') return null; throw $e; }
+    }
+}

@@ -1,0 +1,39 @@
+# Frame Phase 2A verification
+
+This is a **synthetic API browser smoke**, not a substitute for Guard's actual
+Laravel/PostgreSQL/Press integrated suite. It serves the real built React/Gutenberg
+bundle (not a fake editor) on a fresh loopback HTTP server. Every API response is
+made from synthetic in-memory fixtures. External requests are blocked. No
+credentials, actual database, actual public release or client data are used.
+
+## Run
+From a clean checkout with the locked frontend dependencies:
+- `npm run typecheck`
+- `npm run test:admin`
+- `npm run build` (Vite reports existing large Gutenberg chunks/directive warnings)
+- `node tests/frame/content-ui-mock.mjs` with Playwright + Chromium available.
+  For an alternate authorized test-only browser toolchain, set
+  FRAME_PLAYWRIGHT_MODULE, FRAME_CHROMIUM_ARGS_MODULE (optional), FRAME_CHROMIUM_BIN.
+
+The browser smoke verifies:
+- Content list keyboard skip link, type navigation, empty state, create required
+  service fields, editable path suggestion, exact revision route.
+- Real Gutenberg final keystroke is included in saved canonical markup;
+  changed typed fields, path and SEO are included in the same optimistic snapshot.
+- First site publish requires explicit homepage and /404 selection, other drafts
+  remain unselected, preflight 422 is a known rejection with safe retry; durable pending requests explicitly resume with the same request ID and exact approved selection (including across navigation). Protected routes are read-only.
+- Exact saved revision preview, and single-item publish selects only that revision.
+- 409 retains local unsaved field value and blocks overwrites/publish.
+- Capability-gated content create and publish affordances, no page-level mobile
+  overflow at 390 CSS pixels, no browser page errors/nonlocal requests in smoke.
+
+The state suite also verifies path, type fields, SEO mismatch rejection,
+post-save edits remaining dirty, unsupported blocks and pending/unknown
+publication behavior.
+
+Still required after merge: actual backend auth/CSRF/no-store and typed schema
+validation; exact revision API/store; live site release/map and failure isolation;
+actual preview renderer; manual keyboard toolbar/iframe, focus, screen reader,
+contrast and reflow QA. No WCAG compliance claim. Native forms, improved
+media/patterns, deletion/restore and site navigation editing are separate slices.
+The Phase 1 fixture editor route remains supported at /admin/fixture.

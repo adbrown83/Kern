@@ -1,7 +1,17 @@
 # Kern
 Laravel Gutenberg CMS
 
-## Phase 1 local prototype
+## Phase 2A local development snapshot
+
+Kern now has code-defined pages, services, staff and articles with immutable revisions, typed metadata, nested routes, SEO overrides, a directory/editor, coherent explicitly selected full-site publication and verified rollback. The fictional demo site has a homepage, services, staff, news, contact and true 404; forms and dynamic listings are not implemented yet. The editor supports a curated subset of 13 Gutenberg block types without WordPress. This is still an isolated local development prototype, not a production CMS or binary/package release.
+
+See [Phase 2A tested evidence and limitations](docs/architecture/phase2a-evidence.md), [architecture and roadmap](docs/architecture/architecture.md), [workstream ownership](docs/workstreams/README.md), [typed content and publication contract](docs/architecture/mill-phase2a.md), [Gutenberg editor scope](docs/architecture/quill-phase2a.md), [release renderer](docs/architecture/press-phase2-publication.md) and [Phase 2A acceptance](tests/guard-phase2/ACCEPTANCE.md).
+
+For a fresh disposable local gate with PostgreSQL utilities, PHP, OpenSSL, Python, Node and npm available, install the locked PHP and frontend dependencies, run `npm run build`, and install the separate browser test lock via `npm ci --prefix tests/browser-tools --ignore-scripts --no-audit --no-fund`. See [browser tooling](tests/browser-tools/README.md). Run `scripts/test-phase2a.sh native`, then `scripts/test-phase2a.sh http` and `scripts/test-phase2a.sh ui` independently; each script creates a fresh synthetic database, uses loopback-only admin and manifest static origins, and stops its own test processes. It intentionally retains private temporary logs and test data outside the source tree. Test source can be inspected without installing a browser. No production database or signed-in browser should ever be used.
+
+The runtime admin entry is now `/admin` (content directory); the original single-page spike remains at `/admin/fixture` and in its historical Phase 1 API. A dedicated static file origin cannot emit redirect/404 policy from HTML alone; the prototype demonstrates the separate manifest-aware loopback origin, not a production routing adapter.
+
+## Historical Phase 1 local prototype
 
 This is an isolated four-block feasibility build, not a production CMS or a maintainer binary/package release. PHP 8.4, Laravel 13 and PostgreSQL 17 are the tested baseline. The supported editor document is intentionally limited to four versioned Gutenberg blocks (paragraph, heading, image and group); no WordPress runtime is needed. All dependencies and license obligations must be reviewed before distributing the prototype.
 

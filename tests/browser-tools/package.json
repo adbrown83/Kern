@@ -1,0 +1,10 @@
+{
+  "name": "kern-browser-test-tools",
+  "private": true,
+  "dependencies": {
+    "@sparticuz/chromium": "158.0.1",
+    "playwright-core": "1.66.1"
+  },
+  "license": "GPL-3.0-or-later",
+  "description": "Isolated test-only local browser tools for Kern acceptance; not runtime dependencies."
+}

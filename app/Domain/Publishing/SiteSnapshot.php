@@ -1,0 +1,93 @@
+<?php
+
+namespace App\Domain\Publishing;
+
+use App\Domain\Content\DemoFixture;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
+use RuntimeException;
+
+/** Read immutable rows only. Call under the site advisory lock and DB transaction. */
+final class SiteSnapshot
+{
+    public function freeze(array $selection, array $archiveIds, array $previous): array
+    {
+        // Previous live IDs supplied from the verified active manifest, never from
+        // draft rows or a stale derived database pointer.
+        $chosen=$previous;
+        $seen=[];
+        foreach ($selection as $pick) {
+            $id=$pick['id']; $revisionId=$pick['revision_id'];
+            if (isset($seen[$id])) $this->invalid('selection','Duplicate content selection.');
+            $seen[$id]=true;
+            $item=DB::table('content_items')->where('id',$id)->first();
+            if (!$item) $this->invalid('selection','Unknown content item.');
+            Gate::authorize('kern.publish-content',$item);
+            if ($item->draft_revision_id!==$revisionId) abort(409,'A selected draft changed. Reopen the list and select the current saved revision.');
+            $chosen[$id]=$revisionId;
+        }
+        $archived=[];
+        foreach ($archiveIds as $id) {
+            if (isset($archived[$id]) || isset($seen[$id])) $this->invalid('archive_ids','Duplicate or contradictory archive selection.');
+            $archived[$id]=true;
+            $item=DB::table('content_items')->where('id',$id)->first();
+            if (!$item || $item->status!=='archived' || !isset($previous[$id])) $this->invalid('archive_ids','Archive only a previously live item with an editorial archive request.');
+            unset($chosen[$id]);
+        }
+        return $this->build($chosen);
+    }
+
+    public function build(array $chosen): array
+    {
+        if (count($chosen)>100) $this->invalid('selection','Site release exceeds the prototype item limit.');
+        ksort($chosen);
+        $items=[]; $byPath=[]; $byId=[]; $bytes=0;
+        foreach ($chosen as $id=>$revisionId) {
+            $item=DB::table('content_items')->where('id',$id)->first();
+            $row=DB::table('content_revisions')->where('item_id',$id)->where('id',$revisionId)->first();
+            if (!$item || !$row) throw new RuntimeException('Published snapshot references missing immutable content.');
+            if (isset($byPath[$row->path])) $this->invalid('selection','Selected revisions have conflicting routes.');
+            $bytes+=strlen($row->body);
+            if ($bytes>4*1024*1024) $this->invalid('selection','Aggregate body limit exceeded.');
+            $byPath[$row->path]=$id; $byId[$id]=$row->path;
+            $items[]=[
+                'id'=>$id,'type'=>$item->type,'revision_id'=>$row->id,'title'=>$row->title,'path'=>$row->path,
+                'body'=>$row->body,'contract_version'=>(int)$row->contract_version,
+                'fields'=>json_decode($row->fields,true,512,JSON_THROW_ON_ERROR),'locale'=>$item->locale,
+                'seo'=>json_decode($row->seo,true,512,JSON_THROW_ON_ERROR),
+            ];
+        }
+        if (!isset($byPath['/'],$byPath['/404'])) $this->invalid('selection','Site publication requires an explicit homepage and 404 fallback.');
+        foreach ($items as $item) {
+            $canonical=$item['seo']['canonical_path']??null;
+            if ($canonical!==null && (!isset($byPath[$canonical])||$canonical==='/404')) $this->invalid('selection','Canonical SEO path must refer to an included public route.');
+        }
+        usort($items,fn($a,$b)=>strcmp($a['path'],$b['path']));
+        // Use retained historical route claims tied to stable content IDs, not
+        // chains of redirect URLs. A prior live route that is now the chosen
+        // canonical path is not a redirect. Archived targets are omitted.
+        $redirects=[];
+        foreach (DB::table('content_routes')->where('kind','retained')->orderBy('path')->get() as $route) {
+            $destination=$byId[$route->item_id]??null;
+            if ($destination===null || $destination===$route->path) continue;
+            if (isset($byPath[$route->path])) $this->invalid('selection','A retained route conflicts with a selected canonical path.');
+            $redirects[]=['source'=>$route->path,'destination'=>$destination,'status'=>301];
+        }
+        if (count($redirects)>200) $this->invalid('selection','Redirect limit exceeded.');
+        // Developer-defined fixture navigation references stable seeded item IDs;
+        // a route rename updates labels' resolved URLs without stale links.
+        $nav=[]; $fixtures=array_column(DemoFixture::items(),'id','path');
+        foreach (DemoFixture::NAVIGATION as $link) {
+            $id=$fixtures[$link['path']]??null;
+            if ($id!==null && isset($byId[$id])) $nav[]=['label'=>$link['label'],'path'=>$byId[$id]];
+        }
+        return ['schema_version'=>1,'origin'=>DemoFixture::ORIGIN,'site_title'=>DemoFixture::SITE_TITLE,
+            'items'=>$items,'navigation'=>$nav,'redirects'=>$redirects];
+    }
+
+    private function invalid(string $key,string $message): never
+    {
+        throw ValidationException::withMessages([$key=>$message]);
+    }
+}

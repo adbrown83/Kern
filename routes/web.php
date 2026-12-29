@@ -2,6 +2,8 @@
 
 use App\Domain\Content\Fixture;
 use App\Http\Controllers\KernPageController;
+use App\Http\Controllers\KernContentController;
+use App\Http\Controllers\KernSitePublicationController;
 use App\Http\Controllers\KernPublicationController;
 use App\Http\Controllers\KernSessionController;
 use App\Http\Middleware\NoStore;
@@ -12,7 +14,31 @@ Route::middleware(NoStore::class)->group(function (): void {
     Route::post('/login', [KernSessionController::class, 'login'])->middleware(['guest', 'throttle:8,1']);
     Route::middleware('auth')->group(function (): void {
         Route::post('/logout', [KernSessionController::class, 'logout'])->name('logout');
-        Route::get('/admin', fn () => view('kern.admin', ['pageId' => Fixture::PAGE_ID]))->name('kern.admin');
+        Route::get('/admin', fn () => view('kern.admin'))->name('kern.admin');
+        Route::get('/admin/fixture', fn () => view('kern.admin',['pageId'=>Fixture::PAGE_ID]))->name('kern.fixture');
+        Route::get('/admin/content/{page}', function(string $page) {
+            $item=\Illuminate\Support\Facades\DB::table('content_items')->where('id',$page)->first();
+            abort_if($item===null,404);
+            \Illuminate\Support\Facades\Gate::authorize('kern.view-content',$item);
+            return view('kern.admin',['contentId'=>$page]);
+        })->whereUuid('page');
+        Route::prefix('/api/v1/site')->group(function (): void {
+            Route::post('/publications', [KernSitePublicationController::class,'publish']);
+            Route::get('/publications/latest', [KernSitePublicationController::class,'latest']);
+            Route::get('/publications/{requestId}', [KernSitePublicationController::class,'status'])->whereUuid('requestId');
+            Route::post('/rollbacks', [KernSitePublicationController::class,'rollback']);
+        });
+        Route::get('/api/v1/content-types', [KernContentController::class, 'types']);
+        Route::prefix('/api/v1/content')->group(function (): void {
+            Route::get('/', [KernContentController::class, 'index']);
+            Route::post('/', [KernContentController::class, 'create']);
+            Route::get('/{page}', [KernContentController::class, 'show'])->whereUuid('page');
+            Route::get('/{page}/revisions', [KernContentController::class, 'history'])->whereUuid('page');
+            Route::post('/{page}/revisions', [KernContentController::class, 'save'])->whereUuid('page');
+            Route::get('/{page}/revisions/{revision}/preview', [KernSitePublicationController::class, 'preview'])->whereUuid(['page','revision']);
+            Route::get('/{page}/revisions/{revision}', [KernContentController::class, 'readRevision'])->whereUuid(['page','revision']);
+            Route::post('/{page}/archive', [KernContentController::class, 'archive'])->whereUuid('page');
+        });
         Route::prefix('/api/v1/pages')->group(function (): void {
             Route::get('/{page}', [KernPageController::class, 'show'])->whereUuid('page');
             Route::post('/{page}/revisions', [KernPageController::class, 'save'])->whereUuid('page');

@@ -1,6 +1,6 @@
 # Theme, template and override contract
 
-**Status: accepted direction, implementation planned for Phase 2B.** Phase 1 uses a trusted starter CSS file and fixed shared page shell; the Phase 2A multi-route snapshot technical core has been demonstrated in the disposable integrated candidate, with final UI follow-up and exact public source candidate acceptance pending. The manifest and template runtime proposed below define the target contract and are not claims of an existing template editor, exact final JSON schema or WordPress full-site editing compatibility.
+**Status: accepted direction, implementation planned for Phase 2B.** Phase 1 uses a trusted starter CSS file and fixed shared page shell; the Phase 2A multi-route snapshot bounded integrated gate passed in a disposable fixture; templates and override editing are future Phase 2B. The manifest and template runtime proposed below define the target contract and are not claims of an existing template editor, exact final JSON schema or WordPress full-site editing compatibility.
 
 ## Minimal starter, extensible developer themes
 

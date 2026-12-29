@@ -1,18 +1,34 @@
-// Framework-neutral Phase 1 editor state. Canonical markup is opaque to Frame.
+// Framework-neutral editor state. Canonical markup remains opaque to Frame.
+// The typed fields in this slice are JSON string values, compared by key/value;
+// object property insertion order is not part of the content contract.
+export function fieldsEqual(a = {}, b = {}) {
+  const ak = Object.keys(a), bk = Object.keys(b);
+  return ak.length === bk.length && ak.every(k => Object.hasOwn(b,k) && a[k] === b[k]);
+}
+export function normalizedSeo(seo = {}) {
+  return {title:seo?.title ?? '',description:seo?.description ?? '',
+    canonical_path:seo?.canonical_path ?? '',noindex:seo?.noindex === true};
+}
+export function seoEqual(a,b) {
+  const x=normalizedSeo(a),y=normalizedSeo(b);
+  return x.title===y.title && x.description===y.description && x.canonical_path===y.canonical_path && x.noindex===y.noindex;
+}
 export function initEditor(page) {
   return {
     page, workingTitle: page.title, workingBody: page.draft.body,
+    workingPath: page.path ?? '', workingFields: {...(page.fields ?? {})}, workingSeo:normalizedSeo(page.seo),
     editorReady: false, invalidBlocks: false,
     save: { kind: 'idle' }, publication: page.latest_publication?.status === 'pending'
       ? {kind:'unknown',token:page.latest_publication.request_id,requestId:page.latest_publication.request_id,
         pageId:page.id,revisionId:page.latest_publication.revision_id}
       : { kind: 'idle' },
-    error: null,
+    error: null, fieldErrors: {},
   };
 }
 
 export function isDirty(s) {
-  return s.workingTitle !== s.page.title || s.workingBody !== s.page.draft.body;
+  return s.workingTitle !== s.page.title || s.workingBody !== s.page.draft.body
+    || (s.page.type !== undefined && (s.workingPath !== s.page.path || !fieldsEqual(s.workingFields,s.page.fields) || !seoEqual(s.workingSeo,s.page.seo)));
 }
 export function canSave(s, capability) {
   return capability && s.editorReady && !s.invalidBlocks && isDirty(s)
@@ -30,7 +46,8 @@ export function canPublish(s, capability) {
 }
 export function captureSave(s, token) {
   return {token, pageId: s.page.id, title: s.workingTitle, body: s.workingBody,
-    contract_version: 1, base_revision_id: s.page.draft.id};
+    contract_version: 1, base_revision_id: s.page.draft.id,
+    ...(s.page.type !== undefined ? {path:s.workingPath,fields:{...s.workingFields},seo:{...s.workingSeo}} : {})};
 }
 export function capturePublish(s, token) {
   return {token, pageId: s.page.id, revisionId: s.page.draft.id};
@@ -41,22 +58,30 @@ export function reducer(s, e) {
     case 'editor_invalid': return {...s, invalidBlocks: e.invalid};
     case 'edit_title': return {...s, workingTitle: e.title};
     case 'edit_body': return {...s, workingBody: e.body};
+    case 'edit_path': return {...s, workingPath: e.path};
+    case 'edit_field': return {...s, workingFields:{...s.workingFields,[e.name]:e.value}};
+    case 'edit_seo': return {...s, workingSeo:{...s.workingSeo,[e.name]:e.value}};
+    case 'validation_errors': return {...s,error:'Review the highlighted fields before saving.',fieldErrors:e.fieldErrors};
     case 'save_start':
-      return {...s, save: {kind: 'saving', ...e.snapshot}, error: null};
+      return {...s, save: {kind: 'saving', ...e.snapshot}, error: null, fieldErrors:{}};
     case 'save_ok': {
       if (s.save.kind !== 'saving' || s.save.token !== e.token) return s;
       // The immutable API response must be the exact snapshot, not a mutation.
       const p = e.page;
       if (p.id !== s.save.pageId || p.draft.id === s.save.base_revision_id ||
           p.draft.contract_version !== s.save.contract_version || p.title !== s.save.title ||
-          p.draft.body !== s.save.body) {
+          p.draft.body !== s.save.body ||
+          (s.page.type !== undefined && (p.type !== s.page.type || p.path !== s.save.path || !fieldsEqual(p.fields,s.save.fields) || !seoEqual(p.seo,s.save.seo)))) {
         return {...s, save:{kind:'conflict'}, error:'The saved response did not match this draft. Your current changes remain here. Reopen the saved version only when ready to discard your local changes.'};
       }
-      return {...s, page:p, save:{kind:'saved'}, error:null};
+      return {...s, page:p, save:{kind:'saved'}, error:null, fieldErrors:{}};
     }
     case 'save_failed':
       if (s.save.kind !== 'saving' || s.save.token !== e.token) return s;
-      return {...s, save:{kind:e.conflict ? 'conflict' : 'error'}, error:e.message};
+      return {...s, save:{kind:e.conflict ? 'conflict' : 'error'}, error:e.message, fieldErrors:e.fieldErrors ?? {}};
+    case 'publish_check':
+      if(s.publication.kind!=='unknown'||s.publication.token!==e.token)return s;
+      return {...s,publication:{...s.publication,kind:'requesting'},error:null};
     case 'publish_start':
       return {...s, publication:{kind:'requesting', ...e.snapshot}, error:null};
     case 'publish_status': {
@@ -75,7 +100,7 @@ export function reducer(s, e) {
       }
       if (e.status === 'failed' || e.status === 'stale') {
         return {...s,publication:{...j,kind:e.status,requestId:e.requestId},
-          error:e.status === 'failed' ? 'Publish failed. The preceding release remains live.' : 'Publication was superseded. Check which revision is live before retrying.'};
+          error:e.status === 'failed' ? (e.message ?? 'Publish failed. The preceding release remains live.') : 'Publication was superseded. Check which revision is live before retrying.'};
       }
       if (e.status === 'queued' || e.status === 'building') {
         return {...s,publication:{...j,kind:'pending',requestId:e.requestId},error:null};

@@ -20,6 +20,13 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        Gate::define('kern.list-content', fn (User $user): bool => in_array($user->kern_role, ['editor','publisher'], true));
+        Gate::define('kern.create-content', fn (User $user): bool => in_array($user->kern_role, ['editor','publisher'], true));
+        Gate::define('kern.view-content', fn (User $user, stdClass $item): bool => in_array($user->kern_role, ['editor','publisher'], true));
+        Gate::define('kern.edit-content', fn (User $user, stdClass $item): bool => $item->status==='active' && in_array($user->kern_role, ['editor','publisher'], true));
+        Gate::define('kern.publish-content', fn (User $user, stdClass $item): bool => $item->status==='active' && $user->kern_role==='publisher');
+        Gate::define('kern.archive-content', fn (User $user, stdClass $item): bool => $item->status==='active' && $user->kern_role==='publisher');
+        Gate::define('kern.publish-site', fn (User $user): bool => $user->kern_role==='publisher');
         // Deliberately fixed page scope for the Phase 1 disposable site.
         // A production multi-page authorization model is a later phase.
         Gate::define('kern.view-page', fn (User $user, stdClass $page): bool => $page->id === Fixture::PAGE_ID && in_array($user->kern_role, ['editor', 'publisher'], true));

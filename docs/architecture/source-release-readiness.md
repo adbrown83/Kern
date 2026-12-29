@@ -18,6 +18,8 @@ Use a disposable local environment with PHP 8.4+, PostgreSQL and Node, following
 
 Check what a source push would include with `git ls-tree -r --name-only HEAD`, `git status --short`, verify parser hashes with `sha256sum -c third_party/gutenberg-v24.7.0/SHA256SUMS` and inspect the exact tree. Keep `.env`, `auth.json`, `vendor`, `node_modules`, `public/build` and release storage outside the tracked tree. The local acceptance commands are documented in [phase1-evidence.md](phase1-evidence.md).
 
+Phase 2A adds a separate browser-test-only lock in [tests/browser-tools](../../tests/browser-tools/README.md) with Playwright Core (Apache-2.0), the Sparticuz Chromium npm wrapper (MIT), and modern-tar (MIT). No installed binary or dependency tree is part of the source snapshot. Package-level declarations do not exhaust Chromium component, codec, or related source/notice obligations; review any future maintainer binary conveyance separately.
+
 ## Gates before maintainer binary, npm/package or production release
 
 - [ ] Review exact linked/distributed work under selected license and compatibility. Apache-2.0 and GPLv2-only incompatibility is identified by [ASF](https://apache.org/licenses/GPL-compatibility.html), while GPLv3 compatibility offers a candidate path. The Gutenberg source and JS packages are GPL-2.0-or-later; preserve original rights. MIT/BSD terms and original copyright notices stay intact. Do not infer MPL-only or MIT-only availability from Gutenberg contribution terms. Check actual source/headers and secondary-license eligibility for MPL2 (see [Mozilla FAQ](https://www.mozilla.org/en-US/MPL/2.0/FAQ/)); LLVM exception is scope-specific, not a general Apache2 compatibility guarantee.

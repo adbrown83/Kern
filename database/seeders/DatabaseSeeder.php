@@ -3,6 +3,8 @@
 namespace Database\Seeders;
 
 use App\Domain\Content\Fixture;
+use App\Domain\Content\DemoFixture;
+use App\Domain\Content\RouteRegistry;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -44,11 +46,10 @@ class DatabaseSeeder extends Seeder
                     ]);
                 }
             }
-            if (DB::table('content_items')->where('id', Fixture::PAGE_ID)->exists()) {
-                return; // Do not reset an editor's saved drafts on a repeated seed.
-            }
+            RouteRegistry::lock();
+            if (!DB::table('content_items')->where('id', Fixture::PAGE_ID)->exists()) {
             DB::table('content_items')->insert([
-                'id' => Fixture::PAGE_ID, 'slug' => Fixture::SLUG,
+                'id' => Fixture::PAGE_ID, 'slug' => Fixture::SLUG, 'translation_group_id'=>Fixture::PAGE_ID,
                 'created_at' => now(), 'updated_at' => now(),
             ]);
             DB::table('content_revisions')->insert([
@@ -57,6 +58,25 @@ class DatabaseSeeder extends Seeder
                 'title' => Fixture::TITLE, 'body' => $body, 'contract_version' => Fixture::VERSION,
             ]);
             DB::table('content_items')->where('id', Fixture::PAGE_ID)->update(['draft_revision_id' => Fixture::REVISION_ID]);
+            RouteRegistry::reserve(Fixture::PAGE_ID, '/'.Fixture::SLUG, null, null);
+            }
+            $author=DB::table('users')->where('email','publisher@kern.test')->value('id');
+            foreach (DemoFixture::items() as $demo) {
+                if (DB::table('content_items')->where('id',$demo['id'])->exists()) continue;
+                app(\App\Domain\Content\DocumentValidator::class)->validate($demo['body']);
+                DB::table('content_items')->insert([
+                    'id'=>$demo['id'],'slug'=>$demo['path']==='/'?'home':basename($demo['path']),
+                    'type'=>$demo['type'],'translation_group_id'=>$demo['id'],'created_at'=>now(),'updated_at'=>now(),
+                ]);
+                DB::table('content_revisions')->insert([
+                    'id'=>$demo['revision_id'],'author_id'=>$author,'item_id'=>$demo['id'],
+                    'title'=>$demo['title'],'body'=>$demo['body'],'contract_version'=>1,
+                    'path'=>$demo['path'],'fields'=>json_encode((object)$demo['fields'],JSON_THROW_ON_ERROR),
+                    'seo'=>json_encode((object)$demo['seo'],JSON_THROW_ON_ERROR),
+                ]);
+                RouteRegistry::reserve($demo['id'],$demo['path'],null,null);
+                DB::table('content_items')->where('id',$demo['id'])->update(['draft_revision_id'=>$demo['revision_id']]);
+            }
         });
     }
 }

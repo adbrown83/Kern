@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Domain\Content\DocumentValidator;
+use App\Domain\Content\Fixture;
+use App\Domain\Content\RouteRegistry;
 use App\Domain\Publishing\PublicationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -42,6 +44,7 @@ final class KernPageController extends Controller
         $validator->validate($data['body']);
 
         return DB::transaction(function () use ($page, $request, $data): JsonResponse {
+            RouteRegistry::lock();
             $item = DB::table('content_items')->where('id', $page)->lockForUpdate()->first();
             abort_if($item === null, 404);
             Gate::authorize('kern.edit-page', $item);
@@ -61,6 +64,7 @@ final class KernPageController extends Controller
                 'title' => $data['title'],
                 'body' => $data['body'],
                 'contract_version' => (int) $data['contract_version'],
+                'path'=>'/'.Fixture::SLUG,
             ]);
             DB::table('content_items')->where('id', $page)->update([
                 'draft_revision_id' => $revisionId,

@@ -3,6 +3,7 @@
 namespace App\Domain\Publishing;
 
 use App\Domain\Content\Fixture;
+use App\Domain\Content\RouteRegistry;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use RuntimeException;
@@ -35,8 +36,14 @@ final class PublicationService
     public function snapshot(string $pageId): array
     {
         return DB::transaction(function () use ($pageId): array {
+            RouteRegistry::lock();
             $item = $this->lockItem($pageId);
             $store = $this->store();
+            $manifest=$store->active();
+            if (isset($manifest['snapshot_id'])) {
+                $site=app(SitePublicationService::class)->liveState();
+                return ['published_revision_id'=>$site['published_revisions'][$pageId]??null,'latest_publication'=>null];
+            }
             $active = $this->reconcile($item, $store);
             $state = $store->latest();
             return [
@@ -49,6 +56,8 @@ final class PublicationService
     public function publish(string $pageId, string $revisionId, string $requestId): array
     {
         return DB::transaction(function () use ($pageId, $revisionId, $requestId): array {
+            RouteRegistry::lock();
+            abort_if(DB::table('site_publication_requests')->exists(),409,'Use site publication after a site request has been created.');
             $item = $this->lockItem($pageId);
             $store = $this->store();
             // Serialize the API's synchronous writers under this row lock.
@@ -85,8 +94,10 @@ final class PublicationService
     public function status(string $pageId, string $requestId): array
     {
         return DB::transaction(function () use ($pageId, $requestId): array {
+            RouteRegistry::lock();
             $item = $this->lockItem($pageId);
             $store = $this->store();
+            abort_if(isset($store->active()['snapshot_id']),409,'Use site publication status for the current site release.');
             $active = $this->reconcile($item, $store);
             $state = $this->findStatus($store, $requestId);
             abort_if($state === null, 404);

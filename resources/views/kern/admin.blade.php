@@ -8,12 +8,12 @@
     @vite('resources/js/kern/main.tsx')
 </head>
 <body>
+    <div id="kern-app" data-page-id="{{ $pageId ?? '' }}" data-content-id="{{ $contentId ?? '' }}">
+        <p role="status">Opening the editor…</p>
+    </div>
     <form method="post" action="{{ route('logout') }}" class="kern-session-actions">
         @csrf
         <button type="submit">Sign out</button>
     </form>
-    <div id="kern-app" data-page-id="{{ $pageId }}">
-        <p role="status">Opening the editor…</p>
-    </div>
 </body>
 </html>

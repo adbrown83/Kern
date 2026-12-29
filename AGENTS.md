@@ -36,4 +36,4 @@ Canvas is a newly added design workstream. Read approved design documents when p
 
 ## Phase status
 
-Verified public Phase 1 source baseline: [7cad45ab](https://github.com/adbrown83/Kern/commit/7cad45ab3e9ba1f7069dcf90498c7387b0e2797d). Phase 2A is a candidate with scoped implementation/partial integration evidence; combined gate remains in progress. See the [workstream index](docs/workstreams/README.md).
+Verified public Phase 1 source baseline: [7cad45ab](https://github.com/adbrown83/Kern/commit/7cad45ab3e9ba1f7069dcf90498c7387b0e2797d). Phase 2A's bounded integrated gate passed; see [evidence and limitations](docs/architecture/phase2a-evidence.md). 2B–2D and 3 remain planned, not implemented or approved for production. See the [workstream index](docs/workstreams/README.md).

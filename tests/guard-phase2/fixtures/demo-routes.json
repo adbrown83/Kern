@@ -1,0 +1,29 @@
+{
+  "fixture_version": 1,
+  "site_origin": "https://kern.example.test",
+  "site_title": "Kern Demo Company",
+  "release_items": [
+    {"path":"/","type":"page","http_status":200,"indexable":true},
+    {"path":"/about","type":"page","http_status":200,"indexable":true},
+    {"path":"/services","type":"page","http_status":200,"indexable":true},
+    {"path":"/services/field-testing","type":"service","http_status":200,"indexable":true},
+    {"path":"/services/equipment","type":"service","http_status":200,"indexable":true},
+    {"path":"/services/training","type":"service","http_status":200,"indexable":true},
+    {"path":"/staff","type":"page","http_status":200,"indexable":true},
+    {"path":"/staff/sample-person","type":"staff","http_status":200,"indexable":true},
+    {"path":"/news","type":"page","http_status":200,"indexable":true},
+    {"path":"/news/first-announcement","type":"article","http_status":200,"indexable":true},
+    {"path":"/contact","type":"page","http_status":200,"indexable":true},
+    {"path":"/404","type":"page","http_status":404,"indexable":false}
+  ],
+  "excluded_drafts": [
+    {"path":"/news/guard-private","type":"article"},
+    {"path":"/kern-fixture","type":"page"}
+  ],
+  "editor_created": {"path":"/services/guard-added","type":"service","title":"Guard synthetic service","fields":{"summary":"Synthetic service created by the editor during acceptance."}},
+  "staff_created": {"path":"/staff/guard-person","type":"staff","title":"Guard synthetic staff","fields":{"role":"Synthetic project specialist"}},
+  "rename": {"from":"/services/field-testing","to":"/services/field-operations","then":"/services/field-support"},
+  "archive": {"path":"/staff/guard-person","note":"New explicitly published unlinked synthetic staff item, to preserve seeded directory links"},
+  "negative_paths": ["services/no-leading-slash","//services/ambiguous","/services/../private","/services/%2fencoded","/services/UPPER","/services/trailing/","/services/with?query=1","/services/with#fragment","/admin","/admin/guard","/api/v1/guard","/assets/guard","/404","/sitemap.xml","/robots.txt"],
+  "synthetic_body_markers": {"editor":"GUARD SERVICE DRAFT","unpublished":"GUARD UNPUBLISHED ONLY","staff":"GUARD SYNTHETIC STAFF","archive":"Guard synthetic archive marker"}
+}

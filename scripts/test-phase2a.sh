@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# Disposable local PostgreSQL, Laravel admin and separate manifest static origin.
+# Never reads or mutates an existing database, production service or site.
+set -euo pipefail
+R="$(cd "$(dirname "$0")/.." && pwd)"
+MODE="${1:-http}"
+[[ "$MODE" == http || "$MODE" == ui || "$MODE" == native ]] || { echo 'Usage: scripts/test-phase2a.sh native|http|ui'; exit 2; }
+for cmd in php initdb postgres pg_isready createdb openssl curl python3 node; do command -v "$cmd" >/dev/null || { echo "Missing $cmd"; exit 2; }; done
+[[ -f "$R/vendor/autoload.php" ]] || { echo 'Run composer install from lock first.'; exit 2; }
+if [[ "$MODE" != native ]]; then [[ -f "$R/public/build/manifest.json" ]] || { echo 'Run npm ci and npm run build first.'; exit 2; }; fi
+RUN=$(mktemp -d "${TMPDIR:-/tmp}/kern-phase2a-run-XXXXXXXX")
+chmod 700 "$RUN"; umask 077
+PGPORT="${KERN_TEST_DB_PORT:-55449}"
+ADMINPORT="${KERN_TEST_ADMIN_PORT:-18049}"
+STATICPORT="${KERN_TEST_STATIC_PORT:-18050}"
+for port in "$PGPORT" "$ADMINPORT" "$STATICPORT"; do
+  [[ "$port" =~ ^[0-9]+$ && "$port" -gt 1024 && "$port" -lt 65536 ]] || { echo 'Invalid local test port'; exit 2; }
+done
+[[ "$PGPORT" != "$ADMINPORT" && "$PGPORT" != "$STATICPORT" && "$ADMINPORT" != "$STATICPORT" ]] || { echo 'Distinct test ports required'; exit 2; }
+# Fail closed if any service already listens on a proposed port.
+python3 - "$PGPORT" "$ADMINPORT" "$STATICPORT" <<'PY'
+import socket,sys
+socks=[]
+for p in sys.argv[1:]:
+    s=socket.socket();s.bind(('127.0.0.1',int(p)));socks.append(s)
+for s in socks:s.close()
+PY
+PIDS=()
+cleanup() {
+  for pid in "${PIDS[@]}"; do kill -TERM "$pid" 2>/dev/null || true; done
+  for pid in "${PIDS[@]}"; do wait "$pid" 2>/dev/null || true; done
+  # Logs/data intentionally remain in the private unique temp directory only.
+  echo "Disposable run results: $RUN"
+}
+trap cleanup EXIT
+openssl rand -hex 24 > "$RUN/pg-password"
+ARGS=()
+[[ -z "${KERN_TEST_PG_SHARE:-}" ]] || ARGS=(-L "$KERN_TEST_PG_SHARE")
+initdb -D "$RUN/pg" -U kern_owner --auth=scram-sha-256 --pwfile="$RUN/pg-password" --locale=C.UTF-8 "${ARGS[@]}" > "$RUN/initdb.log" 2>&1
+postgres -D "$RUN/pg" -h 127.0.0.1 -p "$PGPORT" -c unix_socket_directories='' -c jit=off -c max_connections=20 > "$RUN/postgres.log" 2>&1 & PGPID=$!; PIDS+=("$PGPID")
+for i in $(seq 1 100); do pg_isready -q -h 127.0.0.1 -p "$PGPORT" && break; sleep .1; done
+kill -0 "$PGPID"
+export PGPASSWORD="$(cat "$RUN/pg-password")"
+createdb -h 127.0.0.1 -p "$PGPORT" -U kern_owner kern_test
+export APP_ENV=local APP_DEBUG=false APP_URL="http://127.0.0.1:$ADMINPORT" APP_KEY="base64:$(openssl rand -base64 32)" DB_CONNECTION=pgsql DB_HOST=127.0.0.1 DB_PORT="$PGPORT" DB_DATABASE=kern_test DB_USERNAME=kern_owner DB_PASSWORD="$PGPASSWORD" SESSION_DRIVER=database CACHE_STORE=array LOG_CHANNEL=stderr KERN_EDITOR_PASSWORD="$(openssl rand -hex 16)" KERN_PUBLISHER_PASSWORD="$(openssl rand -hex 16)" KERN_VIEWER_PASSWORD="$(openssl rand -hex 16)" KERN_RELEASE_ROOT="$RUN/releases"
+cd "$R"
+php artisan migrate --force --no-interaction
+php artisan db:seed --force --no-interaction
+APP_ENV=testing php vendor/bin/phpunit --filter Kern --no-progress
+[[ "$MODE" != native ]] || exit 0
+(cd "$R/public"; exec php -S "127.0.0.1:$ADMINPORT" "$R/vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php") > "$RUN/admin.log" 2>&1 & APID=$!; PIDS+=("$APID")
+python3 tests/PressPhase2/static-http.py "$KERN_RELEASE_ROOT" --serve "$STATICPORT" > "$RUN/static.log" 2>&1 & SPID=$!; PIDS+=("$SPID")
+for i in $(seq 1 100); do curl --noproxy '*' -fsS "http://127.0.0.1:$ADMINPORT/up" >/dev/null 2>&1 && break; sleep .1; done
+kill -0 "$APID"; kill -0 "$SPID"
+curl --noproxy '*' -fsS "http://127.0.0.1:$ADMINPORT/up" >/dev/null
+export GUARD_DISPOSABLE=1 GUARD_ADMIN_ORIGIN="http://127.0.0.1:$ADMINPORT" GUARD_STATIC_ORIGIN="http://127.0.0.1:$STATICPORT" GUARD_EDITOR_PASSWORD="$KERN_EDITOR_PASSWORD" GUARD_PUBLISHER_PASSWORD="$KERN_PUBLISHER_PASSWORD" GUARD_DENIED_PASSWORD="$KERN_VIEWER_PASSWORD" GUARD_ENABLE_PREVIEW=1 GUARD_ENABLE_ROLLBACK=1
+if [[ "$MODE" == http ]]; then
+    python3 tests/guard-phase2/http-phase2.py | tee "$RUN/guard.log"
+else
+    node tests/guard-phase2/ui-phase2.cjs | tee "$RUN/guard.log"
+fi
+# Compare independent origin responses including status and digest of each
+# intended route before/after stopping both actual PHP and PostgreSQL.
+snapshot() {
+python3 - "$STATICPORT" "$KERN_RELEASE_ROOT" <<'PY'
+import hashlib,http.client,json,pathlib,sys
+active=pathlib.Path(sys.argv[2], "current").resolve(strict=True)
+manifest=json.loads((active.parent / "manifest.json").read_text())
+paths=sorted(set(manifest["routes"])|set(manifest["redirects"])|set(manifest["asset_sha256"])|{"/sitemap.xml","/robots.txt","/news/guard-private","/manifest.json"})
+out={}
+for path in paths:
+    c=http.client.HTTPConnection("127.0.0.1",int(sys.argv[1]),timeout=5)
+    c.request("GET",path);r=c.getresponse();out[path]=[r.status,r.getheader("Location"),hashlib.sha256(r.read()).hexdigest()];c.close()
+    if path in manifest["routes"]: assert out[path][0]==manifest["routes"][path]["status"]
+    if path in manifest["redirects"]: assert out[path][:2]==[manifest["redirects"][path]["status"],manifest["redirects"][path]["location"]]
+assert out["/"][0]==200 and out["/news/guard-private"][0]==404 and out["/manifest.json"][0]==404 and out["/fixtures/kern-sample.png"][0]==200
+print(json.dumps(out,sort_keys=True))
+PY
+}
+snapshot > "$RUN/before-outage.json"
+kill -TERM "$APID" "$PGPID"; wait "$APID" 2>/dev/null || true; wait "$PGPID" 2>/dev/null || true
+if pg_isready -q -h 127.0.0.1 -p "$PGPORT"; then echo 'FAIL database still answering'; exit 1; fi
+if curl --noproxy '*' -fsS --max-time 2 "$GUARD_ADMIN_ORIGIN/up" >/dev/null 2>&1; then echo 'FAIL admin still answering'; exit 1; fi
+PIDS=("$SPID")
+snapshot > "$RUN/after-outage.json"
+cmp "$RUN/before-outage.json" "$RUN/after-outage.json"
+echo 'PASS entire active manifest origin status/Location/digests unchanged with actual Laravel PHP and PostgreSQL stopped.'
