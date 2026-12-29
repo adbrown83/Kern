@@ -1,0 +1,24 @@
+/* PROPOSAL: single version-controlled shared public/editor token stylesheet.
+   Apply .kern-content to public content root and actual Quill editing canvas.
+   If Quill uses an iframe, the identical sheet loads inside that document. */
+.kern-content {
+  --kern-content-max:44rem;
+  --kern-font-body:system-ui,sans-serif;
+  --kern-font-heading:var(--kern-font-body);
+  --kern-color-text:#1b2520;
+  --kern-color-background:#fff;
+  --kern-space-1:.5rem;
+  --kern-space-2:1rem;
+  --kern-space-3:1.5rem;
+  --kern-space-4:2rem;
+  color:var(--kern-color-text);
+  background-color:var(--kern-color-background);
+  font-family:var(--kern-font-body);
+  line-height:1.6;
+  max-width:var(--kern-content-max);
+  margin-inline:auto;
+}
+.kern-content :where(h2,h3,h4) {font-family:var(--kern-font-heading);line-height:1.25}
+.kern-content :where(p,h2,h3,h4,figure) {margin-block:var(--kern-space-2)}
+.kern-content :where(img) {display:block;max-width:100%;height:auto}
+.kern-content :where(.wp-block-group) {margin-block:var(--kern-space-3)}

@@ -1,0 +1,134 @@
+{
+  "canonical": {
+    "path": "canonical.html",
+    "sha256": "b530f5620ebb0872c90f764f355da93f4f502d750f401d80b04c633f3b6b8285"
+  },
+  "asset": {
+    "path": "kern-sample.png",
+    "public_url": "/fixtures/kern-sample.png",
+    "sha256": "5f850cb9de1cb25c34561b1cafebe022fcea2b23299de8fc839aea189ddaf45e",
+    "alt": "A simple yellow kernel illustration",
+    "mime": "image/png"
+  },
+  "reject": [
+    {
+      "id": "arbitrary-markup",
+      "path": "reject/arbitrary-markup.html",
+      "description": "HTML outside registered block boundaries",
+      "expected_status": 422,
+      "sha256": "d473161977323cc671a7dd0a56228293412f74a8dad1c470fe36585a9385b25e"
+    },
+    {
+      "id": "encoded-javascript-src",
+      "path": "reject/encoded-javascript-src.html",
+      "description": "Entity encoded scheme rejected after decode",
+      "expected_status": 422,
+      "sha256": "351f44ad9673808a6c76f966ce0e1d6fbef1c51a6b747f03fd98d385b712d290"
+    },
+    {
+      "id": "event-handler",
+      "path": "reject/event-handler.html",
+      "description": "Inert event attribute rejected by allowlist",
+      "expected_status": 422,
+      "sha256": "d7bd99d195264c01d3798220d161b3fb251830489c4240f88fadccb3cb818dca"
+    },
+    {
+      "id": "external-src",
+      "path": "reject/external-src.html",
+      "description": "External unapproved image reference, reserved invalid hostname",
+      "expected_status": 422,
+      "sha256": "483bec42cc65371a019391eaba81e564cc021c51dbff8a7dc94c51a0f69e4186"
+    },
+    {
+      "id": "inline-style",
+      "path": "reject/inline-style.html",
+      "description": "Unapproved inline style rejected by Phase 1 token policy",
+      "expected_status": 422,
+      "sha256": "82a2706ac57400a1718a9a729f883e0cc1a90142648f8e535b076e65127ae6bf"
+    },
+    {
+      "id": "javascript-src",
+      "path": "reject/javascript-src.html",
+      "description": "Non-http active URL scheme (no side effect)",
+      "expected_status": 422,
+      "sha256": "1cba7c13fa79310b6afb8334725bd1e7daf4ed389547fbb2817a05169e1be9d3"
+    },
+    {
+      "id": "malformed-comment-json",
+      "path": "reject/malformed-comment-json.html",
+      "description": "Malformed block attributes JSON",
+      "expected_status": 422,
+      "sha256": "024b09a6af303c4586ff401695f0d9dc89277ac6cdd5869c28ef7aa1ce865c16"
+    },
+    {
+      "id": "malformed-html",
+      "path": "reject/malformed-html.html",
+      "description": "Malformed heading wrapper inconsistent with block",
+      "expected_status": 422,
+      "sha256": "cb91b28f8950cf04e60c3e32403f047147f98c32bda31da44b0f04d3fa4c703a"
+    },
+    {
+      "id": "mismatched-close",
+      "path": "reject/mismatched-close.html",
+      "description": "Mismatched block delimiter",
+      "expected_status": 422,
+      "sha256": "7051a9f8f921b063e6f20041077e1b9dbb77ea4ae831fbc8f00a5e5396790336"
+    },
+    {
+      "id": "protocol-relative-src",
+      "path": "reject/protocol-relative-src.html",
+      "description": "Protocol-relative unapproved image reference",
+      "expected_status": 422,
+      "sha256": "521edb3dbb874bcb4c1d18dc0f74918d0397ef79b58bd1eaa0c3910e4abe23fe"
+    },
+    {
+      "id": "script-tag",
+      "path": "reject/script-tag.html",
+      "description": "Inert script-shaped element rejected by allowlist",
+      "expected_status": 422,
+      "sha256": "2138978172e6a2bc6a6df589ff16e85945c149c945655b6aa26accee4451996c"
+    },
+    {
+      "id": "svg-tag",
+      "path": "reject/svg-tag.html",
+      "description": "Unregistered SVG element (no script)",
+      "expected_status": 422,
+      "sha256": "eb942a82f1da0a217b408531dd72c7617b5539729f29ad9e33c284eaf6ce83f1"
+    },
+    {
+      "id": "traversal-src",
+      "path": "reject/traversal-src.html",
+      "description": "Traversal-like unapproved image reference",
+      "expected_status": 422,
+      "sha256": "433b4f30e1414809358b79196f1dfdc074af58c582aeb6c6c59a570207c9b8ac"
+    },
+    {
+      "id": "truncated-group",
+      "path": "reject/truncated-group.html",
+      "description": "Unclosed outer or nested group delimiter",
+      "expected_status": 422,
+      "sha256": "f82771e8a0e001b7cba6691aef5b2eb0495017d166e157ce378ca1e2f3a1505d"
+    },
+    {
+      "id": "unexpected-image-srcset",
+      "path": "reject/unexpected-image-srcset.html",
+      "description": "Unapproved asset through srcset",
+      "expected_status": 422,
+      "sha256": "92e80ee31892ef3e4cb267d49fb447e30a3a677a03578c042139f12a02fe1d73"
+    },
+    {
+      "id": "unknown-attribute",
+      "path": "reject/unknown-attribute.html",
+      "description": "Unexpected group attribute",
+      "expected_status": 422,
+      "sha256": "ddad58bee4acac296257d857776b609aa8850c530341c1e6b1923ca42f4ffdba"
+    },
+    {
+      "id": "unsupported-block",
+      "path": "reject/unsupported-block.html",
+      "description": "Unsupported core/html block",
+      "expected_status": 422,
+      "sha256": "66b56f191538e784dc975037556c40c8a80c7f7467e7d05be80359d078a9ba0d"
+    }
+  ]
+}
