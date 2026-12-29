@@ -1,0 +1,34 @@
+{
+  "fixture_version": 1,
+  "scope": "synthetic local QA only",
+  "starter_template_ids": ["home", "page", "article", "archive", "not-found"],
+  "starter_part_ids": ["header", "footer"],
+  "theme_baseline_version": "0.1.0",
+  "theme_upgrade_version": "0.2.0",
+  "initial_paths": ["/", "/about", "/services", "/services/field-testing", "/services/equipment", "/services/training", "/staff", "/staff/sample-person", "/news", "/news/first-announcement", "/contact", "/404"],
+  "excluded_paths": ["/news/guard-private", "/kern-fixture"],
+  "representative_paths": ["/", "/about", "/services/field-testing", "/staff/sample-person", "/news/first-announcement", "/404"],
+  "service_path": "/services/field-testing",
+  "unchanged_page_path": "/about",
+  "markers": {
+    "header_override": "GUARD SHARED HEADER SELECTED",
+    "header_newer_private": "GUARD SHARED HEADER PRIVATE",
+    "footer_override": "GUARD SHARED FOOTER SELECTED",
+    "unrelated_content_draft": "GUARD UNSELECTED CONTENT PRIVATE",
+    "selected_content": "GUARD SELECTED CONTENT BODY",
+    "template_override": "GUARD SELECTED TEMPLATE BEFORE BODY",
+    "custom_template": "GUARD DEVELOPER CUSTOM LAYOUT",
+    "field_text": "Guard literal <not-an-element> & safe text"
+  },
+  "directory": {
+    "count": 120,
+    "prefix": "/guard-studio-page-",
+    "title_prefix": "Guard Studio page ",
+    "duplicate_title_every": 10,
+    "duplicate_title": "Guard Studio repeated title",
+    "body": "<!-- wp:paragraph -->\n<p>Guard synthetic directory content.</p>\n<!-- /wp:paragraph -->",
+    "page_sizes": [10, 25, 50],
+    "representative_queries": ["Guard Studio repeated title", "guard-studio-page-007", "not-a-real-guard-page"]
+  },
+  "viewport_widths": [1440, 1280, 768, 390]
+}
