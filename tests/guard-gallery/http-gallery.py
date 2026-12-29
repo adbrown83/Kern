@@ -12,6 +12,12 @@ F=HERE.parent.parent/'contracts/fixtures'
 OPEN=re.compile(r'\A(<!-- wp:gallery(?: \{[^\n]*\})? -->\n<figure[^>]*>)(.*?)(</figure>\n<!-- /wp:gallery -->)\Z',re.S)
 CHILD=re.compile(r'<!-- wp:image(?: \{[^\n]*\})? -->\n<figure.*?</figure>\n<!-- /wp:image -->',re.S)
 SAMPLE='/media/5f850cb9de1cb25c34561b1cafebe022fcea2b23299de8fc839aea189ddaf45e/5f850cb9de1cb25c34561b1cafebe022fcea2b23299de8fc839aea189ddaf45e.png'
+SAMPLE_B='/media/2459cc10f911534dcf3f5147203beb3c2ca9e43a02eb513fcc923f9123f82df1/2459cc10f911534dcf3f5147203beb3c2ca9e43a02eb513fcc923f9123f82df1.png'
+def exact_fixture(name,a,b):
+    raw=(F/f'kern-gallery-{name}.html').read_text()
+    # Use temporary markers to avoid ID replacement collisions if the
+    # isolated registry receives a fixture's sample numeric identifier.
+    return raw.replace('"id":42','"id":__FIRST__').replace('wp-image-42','wp-image-__FIRST__').replace('"id":77','"id":__SECOND__').replace('wp-image-77','wp-image-__SECOND__').replace('__FIRST__',str(a['id'])).replace('__SECOND__',str(b['id'])).replace(SAMPLE,a['src']).replace(SAMPLE_B,b['src'])
 def image_variant(name,a,alt=None):
     raw=(F/f'kern-image-control-{name}.html').read_text()
     raw=raw.replace('"id":42','"id":'+str(a['id'])).replace('wp-image-42','wp-image-'+str(a['id'])).replace(SAMPLE,a['src'])
@@ -75,7 +81,7 @@ def main():
     first=image_variant('widthCrop',a,'Guard first contextual Gallery alt')
     second=image_variant('dec',a)
     other=image_variant('cropContain',b,'Guard different image alt')
-    body=envelope('default',[first,other,second])
+    body=envelope('threeRepeat',[first,other,second])
     home=m.page(editor,'Guard Gallery home','/',body)
     fallback=m.page(editor,'Guard fallback','/404',g.paragraph('Guard not found'))
     draft=m.page(editor,'Guard private omitted Gallery image','/guard-private-gallery',m.image(private,'Guard withheld'))
@@ -83,16 +89,36 @@ def main():
     exp=[{'asset':a,'alt':'Guard first contextual Gallery alt','caption':'A kernel.','styles':{'object-fit':'cover','object-position':'34% 67%'}},
          {'asset':b,'alt':'Guard different image alt','styles':{'object-fit':'contain','object-position':'75% 25%'}},
          {'asset':a,'alt':'','decorative':True,'styles':{'object-fit':'cover','object-position':'0% 100%'}}]
-    verify(before['/'][3],exp)
+    verify(before['/'][3],exp,'Gallery caption.')
     h.check('repeated asset closure deduplicates immutable original and approved companions',set(mf['media'])==set(ab)|set(bb))
     m.check_public_asset(visitor,{**ab,**bb})
     for p in set(pb)|{'/guard-private-gallery'}:h.status(visitor.request(p),404,'unselected private route/image omitted')
-    # Exact stock native variants are accepted only when final parent contract
-    # explicitly includes them; the list is completed from Quill's receipts.
+    # Exact native positive variants from Quill's actual pinned serializer.
+    positives={}
+    for name in ['defaultTwo','columnsTwo','threeRepeat','cropPosition','explicitFlex','outsideCaption']:
+        actual=exact_fixture(name,a,b)
+        record=m.page(editor,'Guard actual native Gallery '+name,'/guard-gallery-fixture-'+name.lower(),actual)
+        h.check('exact native Gallery fixture saved '+name,record['draft']['body']==actual and record['published_revision_id'] is None);positives[name]=record
+    max_body=envelope('columnsTwo',[first]*12).replace('"columns":2','"columns":8').replace('columns-2','columns-8')
+    max_page=m.page(editor,'Guard maximum Gallery boundary','/guard-gallery-max',max_body)
+    h.check('approved twelve occurrences and eight columns accepted at exact boundary',max_page['draft']['body']==max_body);positives['max']=max_page
     negatives={
-       'unexpected paragraph child':envelope('default',[first,g.paragraph('Guard invalid Gallery child'),other]),
-       'nested gallery':envelope('default',[first,envelope('default',[first,other]),other]),
-       'empty gallery':envelope('default',[]),
+       **{'native disallowed '+n:exact_fixture(n,a,b) for n in ['defaultStock','grid','random','dynamic']},
+       'too many direct images':envelope('columnsTwo',[first]*13),
+       'zero columns':body.replace('"columns":2','"columns":0').replace('columns-2','columns-0'),
+       'too many columns':body.replace('"columns":2','"columns":9').replace('columns-2','columns-9'),
+       'mismatched columns class':body.replace('columns-2','columns-3'),
+       'invalid crop type':body.replace('"imageCrop":false','"imageCrop":"false"'),
+       'invalid crop class':body.replace('columns-2','columns-2 is-cropped'),
+       'unsupported parent link':body.replace('"linkTo":"none"','"linkTo":"media"'),
+       'unsupported parent size':body.replace('"sizeSlug":"full"','"sizeSlug":"thumbnail"',1),
+       'unsupported caption overlay':body.replace('"captionPosition":"outside"','"captionPosition":"overlay"'),
+       'unsafe Gallery caption':body.replace('Gallery <strong>caption</strong>.','<script>alert(1)</script>'),
+       'oversize Gallery caption':body.replace('Gallery <strong>caption</strong>.','X'*2001),
+       'arbitrary parent style':body.replace('<figure class="wp-block-gallery','<figure style="position:fixed" class="wp-block-gallery',1),
+       'unexpected paragraph child':envelope('defaultTwo',[first,g.paragraph('Guard invalid Gallery child'),other]),
+       'nested gallery':envelope('defaultTwo',[first,envelope('defaultTwo',[first,other]),other]),
+       'empty gallery':envelope('defaultTwo',[]),
        'unsafe child remote path':body.replace(a['src'],'https://guard-external.invalid/image.png'),
        'child wrong asset path':body.replace(b['src'],private['src']),
        'child wrong asset ID':body.replace('"id":'+str(b['id']),'"id":'+str(private['id'])).replace('wp-image-'+str(b['id']),'wp-image-'+str(private['id'])),
@@ -114,14 +140,14 @@ def main():
     h.check('denied layout retains exact draft',g.layout(designer,'part','header','0.1.0')['draft_revision_id']==header['draft_revision_id'])
     # Reorder, remove one other asset and include a distinct repeat, keeping
     # shared underlying metadata unchanged and explicit selection only.
-    nextbody=envelope('default',[second,first])
+    nextbody=envelope('threeRepeat',[second,first])
     revised=h.result_json(g.revise(editor,current,body=nextbody),201,'new exact ordered Gallery revision')
     h.check('unordered or new Gallery revision never implicitly publishes',revised['draft']['body']==nextbody and revised['published_revision_id']==home['draft']['id'] and g.hashes(m.snapshot(visitor))==g.hashes(before))
     h.status(publisher.post(P,g.publication([home])),409,'stale Gallery selection denied')
     preview=editor.request(C+'/'+home['id']+'/revisions/'+revised['draft']['id']+'/preview',html=True);h.status(preview,200,'authorized exact Gallery preview')
-    h.check('private no-store Gallery preview','no-store' in preview[1].get('Cache-Control',''));verify(preview[2],[exp[2],exp[0]])
+    h.check('private no-store Gallery preview','no-store' in preview[1].get('Cache-Control',''));verify(preview[2],[exp[2],exp[0]],'Gallery caption.')
     h.status(viewer.request(C+'/'+home['id']+'/revisions/'+revised['draft']['id']+'/preview',html=True),403,'viewer exact Gallery preview denied')
-    selected=m.publish(publisher,[revised]);now=m.snapshot(visitor);verify(now['/'][3],[exp[2],exp[0]])
+    selected=m.publish(publisher,[revised]);now=m.snapshot(visitor);verify(now['/'][3],[exp[2],exp[0]],'Gallery caption.')
     h.check('explicit selected updated Gallery exact retained asset map',set(m.release_manifest()['media'])==set(ab))
     for p in set(bb)|set(pb):h.status(visitor.request(p),404,'removed or private asset omitted from current selected release')
     h.check('same original asset library metadata unchanged by repeated uses and removal',m.item(editor,a['id'])==a and m.item(editor,b['id'])==b)
@@ -136,6 +162,7 @@ def main():
         if rollback['status']!='pending':break
         time.sleep(.2);rollback=h.result_json(publisher.request(P+'/'+rollback['request_id']),200,'rollback status')
     h.check('historical Gallery order, immutable raster closure, HTML and bytes restored',rollback['status']=='published' and g.hashes(m.snapshot(visitor))==g.hashes(before) and m.release_manifest()['media']==mf['media'])
+    for name,r in positives.items():h.status(visitor.request(r['path'],html=True),404,'unselected exact native Gallery fixture remains private '+name)
     h.check('newer private Gallery draft survives rollback',h.read(editor,home['id'])['draft']['id']==bad['draft']['id'] and h.read(editor,draft['id'])['draft']['id']==draft['draft']['id'])
     print(f'GUARD GALLERY HTTP SUMMARY {h.PASS} passed; zero raised failures. Actual native browser and outage separately.')
 if __name__=='__main__':
