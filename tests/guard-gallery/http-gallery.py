@@ -66,6 +66,29 @@ def verify(raw,expected,caption=None):
         for key,value in e.get('styles',{}).items():h.check('selected per-child style '+key,dict(pair.split(':',1) for pair in img.get('style','').split(';') if ':' in pair).get(key)==value)
     return gallery
 
+def gallery_css(visitor,editor,anon,manifest,home_html,plain_html,preview=None):
+    record=manifest.get('block_styles',{}).get('gallery')
+    h.check('exact public manifest has only frozen Gallery stylesheet identity',isinstance(record,dict) and set(record)=={'version','sha256','path'} and record['version']==1 and re.fullmatch(r'[a-f0-9]{64}',record['sha256']) is not None and record['path']=='/assets/kern-gallery-'+record['sha256']+'.css')
+    path=record['path'];result=visitor.request(path)
+    h.status(result,200,'selected separate public Gallery stylesheet')
+    h.check('public approved CSS exact byte SHA, MIME and mapped artifact',h.digest(result[2])==record['sha256'] and result[1].get('Content-Type','').split(';')[0]=='text/css' and manifest['asset_sha256'][path]==record['sha256'])
+    h.check('Gallery CSS linked before approved theme and only on selected Gallery page',path.encode() in home_html and home_html.index(path.encode())<home_html.index(b'/assets/theme-') and path.encode() not in plain_html)
+    r=editor.request(path);h.status(r,200,'authorized exact frozen Gallery stylesheet')
+    h.check('authorized preview CSS bytes identical to public frozen artifact',r[2]==result[2] and r[1].get('Content-Type','').split(';')[0]=='text/css')
+    h.status(anon.request(path,html=True),(302,401,403),'unauthenticated admin CSS denied')
+    invalid='/assets/kern-gallery-'+'0'*64+'.css'
+    h.status(editor.request(invalid),404,'admin rejects unapproved stylesheet identity')
+    h.status(visitor.request(invalid),404,'public rejects unselected stylesheet identity')
+    if preview is not None:h.check('exact authorized Gallery preview links approved CSS before theme',path.encode() in preview and preview.index(path.encode())<preview.index(b'/assets/theme-'))
+    return record
+def rollback(publisher,release):
+    r=h.result_json(publisher.post('/api/v1/site/rollbacks',{'request_id':str(uuid.uuid4()),'release_id':release}),(200,202),'historical Gallery rollback')
+    for _ in range(50):
+        if r['status']!='pending':break
+        time.sleep(.2);r=h.result_json(publisher.request(P+'/'+r['request_id']),200,'rollback status')
+    h.check('actual historical Gallery rollback activated',r['status']=='published')
+    return r
+
 def main():
     assert os.getenv('GUARD_DISPOSABLE')=='1' and os.getenv('DB_DATABASE')=='kern_test'
     admin=h.origin(os.environ['GUARD_ADMIN_ORIGIN']);public=h.origin(os.environ['GUARD_STATIC_ORIGIN']);assert admin!=public
@@ -73,7 +96,7 @@ def main():
     publisher=h.Session(admin).login('publisher@kern.test',os.environ['GUARD_PUBLISHER_PASSWORD'])
     viewer=h.Session(admin).login('viewer@kern.test',os.environ['GUARD_DENIED_PASSWORD'],allow_denied_landing=True)
     designer=h.Session(admin).login('layout-admin@kern.test',os.environ['GUARD_LAYOUT_ADMIN_PASSWORD'])
-    visitor=h.Session(public)
+    visitor=h.Session(public);anon=h.Session(admin)
     a=m.created(editor,'primary.png','Guard first shared Gallery image','Guard initial library alt')
     b=m.created(editor,'collision-a.png','Guard other Gallery image')
     private=m.created(editor,'private.png','Guard private withheld image')
@@ -82,10 +105,16 @@ def main():
     second=image_variant('dec',a)
     other=image_variant('cropContain',b,'Guard different image alt')
     body=envelope('threeRepeat',[first,other,second])
-    home=m.page(editor,'Guard Gallery home','/',body)
+    plain=m.page(editor,'Guard Gallery home','/',g.paragraph('Guard plain historical page'))
     fallback=m.page(editor,'Guard fallback','/404',g.paragraph('Guard not found'))
     draft=m.page(editor,'Guard private omitted Gallery image','/guard-private-gallery',m.image(private,'Guard withheld'))
-    initial=m.publish(publisher,[home,fallback],version='0.1.0');before=m.snapshot(visitor);mf=m.release_manifest()
+    baseline=m.publish(publisher,[plain,fallback],version='0.1.0');baseline_bytes=m.snapshot(visitor);base_manifest=m.release_manifest()
+    h.check('historical no-Gallery release has no gallery style metadata/artifact/link','block_styles' not in base_manifest and not any('kern-gallery-' in p for p in base_manifest['asset_sha256']) and b'kern-gallery-' not in baseline_bytes['/'][3])
+    plain_live=h.read(editor,plain['id'])
+    home=h.result_json(g.revise(editor,plain_live,body=body),201,'exact first Gallery draft after plain historical release')
+    h.check('unselected Gallery draft cannot activate style artifact or change old static bytes',g.hashes(m.snapshot(visitor))==g.hashes(baseline_bytes) and 'block_styles' not in m.release_manifest())
+    initial=m.publish(publisher,[home]);before=m.snapshot(visitor);mf=m.release_manifest()
+    css=gallery_css(visitor,editor,anon,mf,before['/'][3],before['/404'][3]);h.check('historical prior release omitted future Gallery stylesheet path',css['path'] not in base_manifest['asset_sha256'])
     exp=[{'asset':a,'alt':'Guard first contextual Gallery alt','caption':'A kernel.','styles':{'object-fit':'cover','object-position':'34% 67%'}},
          {'asset':b,'alt':'Guard different image alt','styles':{'object-fit':'contain','object-position':'75% 25%'}},
          {'asset':a,'alt':'','decorative':True,'styles':{'object-fit':'cover','object-position':'0% 100%'}}]
@@ -147,6 +176,7 @@ def main():
     preview=editor.request(C+'/'+home['id']+'/revisions/'+revised['draft']['id']+'/preview',html=True);h.status(preview,200,'authorized exact Gallery preview')
     h.check('private no-store Gallery preview','no-store' in preview[1].get('Cache-Control',''));verify(preview[2],[exp[2],exp[0]],'Gallery caption.')
     h.status(viewer.request(C+'/'+home['id']+'/revisions/'+revised['draft']['id']+'/preview',html=True),403,'viewer exact Gallery preview denied')
+    gallery_css(visitor,editor,anon,mf,before['/'][3],before['/404'][3],preview[2])
     selected=m.publish(publisher,[revised]);now=m.snapshot(visitor);verify(now['/'][3],[exp[2],exp[0]],'Gallery caption.')
     h.check('explicit selected updated Gallery exact retained asset map',set(m.release_manifest()['media'])==set(ab))
     for p in set(bb)|set(pb):h.status(visitor.request(p),404,'removed or private asset omitted from current selected release')
@@ -157,13 +187,22 @@ def main():
     bad=h.result_json(g.revise(editor,revised,body=nextbody+'\n\n'+dangling),201,'valid draft with missing public route')
     req=g.publication([bad]);fail=h.result_json(publisher.post(P,req),422,'actual full Gallery candidate unresolved route fails')
     h.check('durable failed Gallery publication retains exact prior active public bytes',fail['status']=='failed' and fail['request_id']==req['request_id'] and g.hashes(m.snapshot(visitor))==g.hashes(now))
-    rollback=h.result_json(publisher.post('/api/v1/site/rollbacks',{'request_id':str(uuid.uuid4()),'release_id':initial['release_id']}),(200,202),'historical Gallery rollback')
-    for _ in range(50):
-        if rollback['status']!='pending':break
-        time.sleep(.2);rollback=h.result_json(publisher.request(P+'/'+rollback['request_id']),200,'rollback status')
-    h.check('historical Gallery order, immutable raster closure, HTML and bytes restored',rollback['status']=='published' and g.hashes(m.snapshot(visitor))==g.hashes(before) and m.release_manifest()['media']==mf['media'])
+    # Explicitly remove all Gallery uses and publish ordinary content again.
+    # Prior releases and frozen stylesheet identity must remain recoverable.
+    removed=h.result_json(g.revise(editor,bad,body=g.paragraph('Guard Gallery removed')),201,'exact plain revision removes all Gallery occurrences')
+    m.publish(publisher,[removed]);without=m.snapshot(visitor);without_manifest=m.release_manifest()
+    h.check('selected non-Gallery release omits Gallery stylesheet metadata/artifact/link','block_styles' not in without_manifest and css['path'] not in without_manifest['asset_sha256'] and b'kern-gallery-' not in without['/'][3])
+    h.status(visitor.request(css['path']),404,'removed Gallery stylesheet disappears from active static origin')
+    for path in set(ab)|set(bb):h.status(visitor.request(path),404,'removed Gallery raster assets disappear')
+    rollback(publisher,initial['release_id'])
+    h.check('historical Gallery order, immutable raster closure, HTML and stylesheet bytes restored',g.hashes(m.snapshot(visitor))==g.hashes(before) and m.release_manifest()['media']==mf['media'] and m.release_manifest()['block_styles']==mf['block_styles'])
+    rollback(publisher,baseline['release_id'])
+    h.check('pre-Gallery historical release exactly restored with no retroactive CSS',g.hashes(m.snapshot(visitor))==g.hashes(baseline_bytes) and 'block_styles' not in m.release_manifest())
+    h.status(visitor.request(css['path']),404,'historical no-Gallery release still has no Gallery stylesheet')
+    rollback(publisher,initial['release_id'])
+    h.check('explicit restore of historical Gallery again reproduces exact frozen CSS/assets',g.hashes(m.snapshot(visitor))==g.hashes(before) and m.release_manifest()['block_styles']==mf['block_styles'])
     for name,r in positives.items():h.status(visitor.request(r['path'],html=True),404,'unselected exact native Gallery fixture remains private '+name)
-    h.check('newer private Gallery draft survives rollback',h.read(editor,home['id'])['draft']['id']==bad['draft']['id'] and h.read(editor,draft['id'])['draft']['id']==draft['draft']['id'])
+    h.check('newer private Gallery removal draft survives historical rollbacks',h.read(editor,home['id'])['draft']['id']==removed['draft']['id'] and h.read(editor,draft['id'])['draft']['id']==draft['draft']['id'])
     print(f'GUARD GALLERY HTTP SUMMARY {h.PASS} passed; zero raised failures. Actual native browser and outage separately.')
 if __name__=='__main__':
     try:main()
