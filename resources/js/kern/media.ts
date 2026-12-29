@@ -141,7 +141,7 @@ export async function uploadMedia(input:MediaUploadInput,signal?:AbortSignal,onP
       done();const v=request.response as unknown;
       if((request.status===201||request.status===200)&&isMediaItem(v))resolve({item:v,outcome:request.status===201?'created':'existing'});
       else if(request.status===422)reject(new MediaApiError(422,'The server rejected this image. Review its format, dimensions or metadata.',errors(v)));
-      else if(request.status===413)reject(new MediaApiError(413,'The image exceeds the server upload limit. Choose a file up to '+mediaByteLimitLabel(limits.max_upload_bytes)+'.'));
+      else if(request.status===413)reject(new MediaApiError(413,'The server rejected this upload before image validation (HTTP 413). The file met the last verified '+mediaByteLimitLabel(limits.max_upload_bytes)+' configured cap. Check the server or proxy upload limit, or try a smaller file.'));
       else if([401,403,419].includes(request.status))reject(new MediaApiError(request.status,'This session cannot upload media. Sign in again or check your permissions.'));
       else reject(new MediaApiError(request.status||500,'Upload could not be confirmed. Refresh the library before trying again.',{},true));
     };

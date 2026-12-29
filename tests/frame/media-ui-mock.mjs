@@ -25,7 +25,7 @@ function png(seed,w=32,h=24){const head=Buffer.alloc(13);head.writeUInt32BE(w);h
 const types=[{type:'page',label:'Page',plural_label:'Pages',path_prefix:'/',active:true,schema_version:1,fields:[]},{type:'article',label:'Article',plural_label:'Articles',path_prefix:'/news',active:true,schema_version:1,fields:[]}];
 const records=new Map(),blobs=new Map();let nextId=1,publisher=true,corruptNext=false,companionFault=null,ambiguousNext=false;
 const defaultLimits={max_upload_bytes:8388608,max_dimension:4096,max_pixels:16777216};
-let configured={...defaultLimits},limitReads=0,uploadPosts=0,malformedLimits=false,malformedListLimits=false;
+let configured={...defaultLimits},limitReads=0,uploadPosts=0,malformedLimits=false,malformedListLimits=false,hostLimitNext=false;
 function make(title,alt,bytes){const id=nextId++,digest=sha(bytes),src='/media/'+digest+'/'+digest+'.png';
   const width=bytes.readUInt32BE(16),height=bytes.readUInt32BE(20);
   const renditions=[320,768,1280].filter(w=>w<width).map(w=>{
@@ -61,7 +61,7 @@ const server=createServer(async(req,res)=>{
       return json(res,200,{items,limits,pagination:{page,per_page,total:visible.length,last_page},capabilities:caps()});
     }
     if(url.pathname==='/api/v1/media'&&req.method==='POST'){
-      uploadPosts++;
+      uploadPosts++;if(hostLimitNext){hostLimitNext=false;res.writeHead(413,{'Content-Type':'text/plain'});res.end('Request too large');return;}
       assert.equal(req.headers['x-csrf-token'],'synthetic-test-only');
       const request=new Request('http://127.0.0.1'+req.url,{method:'POST',headers:req.headers,body:Readable.toWeb(req),duplex:'half'}),data=await request.formData();
       const file=data.get('file'),title=String(data.get('title')),alt=String(data.get('default_alt'));
@@ -146,6 +146,12 @@ try{
   await upload.getByRole('button',{name:'Close upload',exact:true}).click();
   malformedListLimits=true;await page.getByRole('button',{name:'Search',exact:true}).click();await page.getByRole('heading',{name:'Media unavailable'}).waitFor();
   await page.getByRole('button',{name:'Retry',exact:true}).click();await page.getByRole('button',{name:'View Image 001',exact:true}).waitFor();
+  hostLimitNext=true;const before413=uploadPosts;
+  upload=await openUpload('Host limit despite configured cap',png(200));
+  await upload.getByText(/HTTP 413.*8 MiB configured cap.*server or proxy upload limit/).waitFor();
+  assert.equal(uploadPosts,before413+1);
+  assert(await upload.getByRole('button',{name:'Upload file',exact:true}).isEnabled());
+  await upload.getByRole('button',{name:'Close upload',exact:true}).click();
   upload=await openUpload('Rejected image',Buffer.from('not a png'));
   await upload.getByText('Invalid image signature.',{exact:true}).waitFor();
   await upload.getByRole('button',{name:'Close upload',exact:true}).click();
@@ -180,6 +186,9 @@ try{
   await dialog.getByRole('button',{name:'Select image',exact:true}).click();await page.getByText('Chosen image ID 3: Image 003',{exact:true}).waitFor();await page.waitForFunction(()=>document.activeElement?.textContent==='Open image picker');
   const frame=page.frameLocator('iframe[title="Synthetic editor focus host"]');await frame.getByRole('button',{name:'Choose from canvas',exact:true}).click();await dialog.waitFor();await page.keyboard.press('Escape');
   await page.waitForFunction(()=>document.activeElement?.tagName==='IFRAME'&&document.activeElement.contentDocument?.activeElement?.id==='trigger');
+  await page.getByRole('button',{name:'Open picker from closing menu',exact:true}).click();
+  await dialog.waitFor();await page.keyboard.press('Escape');
+  await page.waitForFunction(()=>document.activeElement?.textContent==='Contextual fallback');
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
-  console.log('PASS media synthetic browser: 125-record paging/search/grid/list, current configured limits checked before POST and malformed list/direct config rejected, actual multipart XHR success/reject/dedup/uncertain refresh, retirement & role, strict path and exact original/companion DTO rejection, primary-only small image, active-only picker with retired race refusal, exact selection + parent/iframe focus restoration, 390px reflow and details focus/return. Native Gutenberg integration and real media storage/renderer remain independent gate.');
+  console.log('PASS media synthetic browser: 125-record paging/search/grid/list, current configured limits checked before POST and malformed list/direct config rejected, distinct upstream HTTP 413, actual multipart XHR success/reject/dedup/uncertain refresh, retirement & role, strict path and exact original/companion DTO rejection, primary-only small image, active-only picker with retired race refusal, exact selection + parent/iframe focus restoration and connected-hidden trigger fallback, 390px reflow and details focus/return. Native Gutenberg integration and real media storage/renderer remain independent gate.');
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}

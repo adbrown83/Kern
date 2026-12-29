@@ -226,7 +226,16 @@ export function MediaPickerDialog({value,onSelect,onClose,restoreFocusTo,onResto
     const el=dialog.current;if(!el)return;el.showModal();
     el.querySelector<HTMLInputElement>('input[type=search]')?.focus();
     return()=>{if(el.open)el.close();requestAnimationFrame(()=>{
-      if(prior.current?.isConnected)prior.current.focus({preventScroll:true});else onRestoreFocus?.();
+      const target=prior.current;
+      // A native popover menu item can remain connected while its menu is
+      // dismissed. Do not mistake a failed focus() on that hidden item for
+      // successful restoration; return to the caller's contextual fallback.
+      if(target?.isConnected&&target.getClientRects().length&&
+        target.ownerDocument.defaultView?.getComputedStyle(target).visibility==='visible'){
+        target.focus({preventScroll:true});
+        if(captureMediaFocus()===target)return;
+      }
+      onRestoreFocus?.();
     });};
   },[]);
   function close(){if(busy){setCloseNotice('Wait for the current operation or cancel the upload before closing.');return;}onClose();}
