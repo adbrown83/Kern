@@ -1,3 +1,8 @@
 body{margin:0;background:#f6f7f5;font:16px/1.5 system-ui;color:#202d25}*{box-sizing:border-box}.test-shell{max-width:1100px;margin:0 auto;padding:1rem}.test-shell button{padding:.5rem .75rem;margin-right:.5rem}.test-shell textarea{display:block;width:100%}.kern-editor{border:1px solid #d2dbd2;background:white}
 
 .theme-parity-shell{max-width:none}
+
+/* Synthetic portal hosts only; actual Studio shell geometry has independent tests. */
+.test-shell:has(.test-dock-shell){max-width:none}.test-dock-shell{display:grid;grid-template-columns:minmax(235px,280px) minmax(0,1fr) minmax(235px,280px);gap:12px;align-items:start}.test-dock-shell>aside{min-width:0;background:white;padding:.5rem;border:1px solid #d2dbd2}.test-dock-canvas{min-width:0}.test-dock-shell .kern-editor-rail-panel[hidden]{display:none}.test-dock-shell .block-editor-inserter__menu{min-width:0;height:auto}.test-dock-shell .kern-outline-tree{max-height:25rem;overflow:auto}.test-dock-shell .kern-editor-rail-tabs{display:flex;gap:.25rem}.test-dock-shell .kern-editor-rail-tabs [aria-selected=true]{font-weight:bold}.test-dock-shell .kern-docked-editor-tools .block-editor-tabbed-sidebar__close-button{display:none}
+
+.test-dock-compact{display:block}.test-dock-shell>aside[hidden]{display:none!important}

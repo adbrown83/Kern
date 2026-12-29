@@ -48,7 +48,7 @@ const para=s=>'<!-- wp:paragraph -->\n<p>'+s+'</p>\n<!-- /wp:paragraph -->';
   const x=box.x+point.x,y=box.y+point.y;assert(x>=0&&y>=0&&x<v.width&&y<v.height);
   await p.mouse.click(x,y);let selected=false;
   for(let i=0;i<50;i++){selected=await block.evaluate(el=>el.classList.contains('is-selected')||el.getAttribute('aria-selected')==='true');if(selected)break;await p.waitForTimeout(100);}
-  assert(selected,'actual intended Gallery child selected');await p.getByRole('region',{name:'Image content settings'}).waitFor();return block;
+  assert(selected,'actual intended Gallery child selected');await openBlockInspector(p);await p.getByRole('region',{name:'Image content settings'}).waitFor();return block;
  }
  async function chooseGallery(p,items,{reorder=false,append=false}={}){
   const d=p.getByRole('dialog',{name:'Choose images',exact:true});await d.waitFor({timeout:20000});
@@ -76,7 +76,7 @@ const para=s=>'<!-- wp:paragraph -->\n<p>'+s+'</p>\n<!-- /wp:paragraph -->';
    // Use the actual native toolbar's roving focus and real menu option;
    // confirmed in the separate compact Gallery acceptance. No forced click
    // through overlapping inspector/toolbar chrome.
-   await p.getByRole('button',{name:'Block tools',exact:true}).click();
+   const nativeTools=p.getByRole('button',{name:'Block tools',exact:true});await nativeTools.focus();await nativeTools.press('Enter');
    const toolbar=p.getByRole('toolbar',{name:'Block tools',exact:true});await toolbar.waitFor();
    const add=toolbar.getByRole('button',{name:/^Add(?: image| images)?$/i});await add.waitFor();
    for(let i=0;i<30&&!(await focused(add));i++)await p.keyboard.press('ArrowRight');
@@ -104,6 +104,15 @@ const para=s=>'<!-- wp:paragraph -->\n<p>'+s+'</p>\n<!-- /wp:paragraph -->';
  async function number(p,section,label,value){
    const ctl=section.getByRole('spinbutton',{name:label,exact:true});await ctl.waitFor();await ctl.fill(String(value));await ctl.press('Tab');
  }
+ async function openBlockInspector(p){
+  // Use real visible workspace controls and normal keyboard activation; a
+  // floating native block toolbar can overlap the center shortcut.
+  const toggle=p.getByRole('button',{name:'Inspector',exact:true});
+  if(await toggle.getAttribute('aria-expanded')!=='true'){await toggle.focus();await toggle.press('Enter');}
+  const block=p.getByRole('tab',{name:'Block',exact:true});await block.waitFor();
+  if(await block.getAttribute('aria-selected')!=='true'){await block.focus();await block.press('Enter');}
+  assert.equal(await block.getAttribute('aria-selected'),'true');
+ }
  async function ratio(p,label){
    const ctl=p.getByRole('region',{name:'Image content settings'}).getByRole('combobox',{name:'Aspect ratio',exact:true});
    await ctl.waitFor();await ctl.click();await p.getByRole('option',{name:label,exact:true}).click();
@@ -113,10 +122,13 @@ const para=s=>'<!-- wp:paragraph -->\n<p>'+s+'</p>\n<!-- /wp:paragraph -->';
    // via actual native Outline and focus its native toolbar, as in the
    // standalone Image regression. No direct store or forced clicks.
    const id=await scope.getAttribute('id');assert.ok(id);
-   const outline=p.getByRole('button',{name:'Outline',exact:true});await outline.click();
-   await p.locator('.kern-block-outline').locator('a[href="#'+id+'"]').click();await outline.click();
+   const toggle=p.getByRole('button',{name:'Editing tools',exact:true});if(await toggle.getAttribute('aria-expanded')!=='true'){await toggle.focus();await toggle.press('Enter');}
+   const rail=p.locator('#kern-content-editor-rail');
+   await rail.getByRole('tab',{name:'Outline',exact:true}).click();
+   await rail.locator('a[href="#'+id+'"]').click();
+   await rail.getByRole('tab',{name:'Add Block',exact:true}).click();
    assert(await scope.evaluate(el=>el.classList.contains('is-selected')||el.getAttribute('aria-selected')==='true'),'exact native occurrence selected after Outline');
-   await p.getByRole('button',{name:'Block tools',exact:true}).click();
+   const nativeTools=p.getByRole('button',{name:'Block tools',exact:true});await nativeTools.focus();await nativeTools.press('Enter');
  }
  async function caption(p,scope,text,isGallery=false){
    await reselectOutline(p,scope);
@@ -164,7 +176,7 @@ const para=s=>'<!-- wp:paragraph -->\n<p>'+s+'</p>\n<!-- /wp:paragraph -->';
    await selectChild(p,1);await p.getByLabel('Alternative text',{exact:true}).fill('Guard contextual other image');
    await selectChild(p,2);await ratio(p,'Square (1:1)');await settings.getByRole('radio',{name:'Cover',exact:true}).click();await number(p,settings,'Focal point left position',25);await number(p,settings,'Focal point top position',75);
    await p.getByLabel('Mark as decorative',{exact:true}).check();
-   const parent=await selectParent(p);const gallerySettings=p.getByRole('region',{name:'Gallery settings',exact:true});await gallerySettings.waitFor();const columns=gallerySettings.getByRole('spinbutton',{name:'Columns',exact:true});await columns.waitFor();await columns.fill('2');await columns.press('Tab');
+   const parent=await selectParent(p);await openBlockInspector(p);const gallerySettings=p.getByRole('region',{name:'Gallery settings',exact:true});await gallerySettings.waitFor();const columns=gallerySettings.getByRole('spinbutton',{name:'Columns',exact:true});await columns.waitFor();await columns.fill('2');await columns.press('Tab');
    const crop=gallerySettings.getByLabel('Crop images to fit',{exact:true});await crop.waitFor();if(await crop.isChecked())await crop.uncheck();
    await caption(p,parent,'Guard shared Gallery caption',true);
    await selectChild(p,0);await selectParent(p);
@@ -195,7 +207,7 @@ const para=s=>'<!-- wp:paragraph -->\n<p>'+s+'</p>\n<!-- /wp:paragraph -->';
    await open(editor,home.id);await waitCount(p,3);
    ck('fresh actual native reopen retains ordered repeat child identities',JSON.stringify(await order(p))===JSON.stringify([a.src,b.src,a.src]));
    const repeated=children(p).nth(2);assert.equal(await repeated.locator('img').getAttribute('src'),a.src);
-   await reselectOutline(p,repeated);ck('fresh native repeated occurrence retains its explicit decorative state',await p.getByLabel('Mark as decorative',{exact:true}).isChecked());
+   await reselectOutline(p,repeated);await openBlockInspector(p);await p.getByRole('region',{name:'Image content settings'}).waitFor();ck('fresh native repeated occurrence retains its explicit decorative state',await p.getByLabel('Mark as decorative',{exact:true}).isChecked());
    // Fault-inject only the owned disposable context response, not the
    // actual static/preview renderer or saved source. The editor must fail
    // closed for Review if the Gallery stylesheet cannot be verified.

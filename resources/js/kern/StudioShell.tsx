@@ -24,19 +24,41 @@ export function StudioIcon({name,size=18}:{name:IconName;size?:number}){
   };
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>;
 }
+type EditorRail={open:boolean;onMount:(node:HTMLDivElement|null)=>void;onClose:()=>void};
 type Props={types:ContentTypeDescriptor[];active?:ContentType;layoutActive?:boolean;mediaActive?:boolean;canViewLayouts?:boolean;
-  onTypeChange?:(type:ContentType)=>void;topbar:React.ReactNode;children:React.ReactNode;mainId?:string;editor?:boolean};
-export function StudioShell({types,active,layoutActive,mediaActive,canViewLayouts,onTypeChange,topbar,children,mainId='main-content',editor}:Props){
+  onTypeChange?:(type:ContentType)=>void;topbar:React.ReactNode;children:React.ReactNode;mainId?:string;editor?:boolean;editorRail?:EditorRail};
+export function StudioShell({types,active,layoutActive,mediaActive,canViewLayouts,onTypeChange,topbar,children,mainId='main-content',editor,editorRail}:Props){
   const [navOpen,setNavOpen]=useState(false);
   const toggle=useRef<HTMLButtonElement>(null);
   const firstLink=useRef<HTMLElement|null>(null);
   const nav=useRef<HTMLDivElement>(null);
+  const railShell=useRef<HTMLDivElement>(null),railTopbar=useRef<HTMLElement>(null);
+  useEffect(()=>{
+    const shell=railShell.current,header=railTopbar.current;
+    if(!editorRail||!shell||!header)return;
+    const update=()=>shell.style.setProperty('--kern-editor-topbar-height',header.getBoundingClientRect().height+'px');
+    update();
+    if(typeof ResizeObserver==='undefined')return;
+    const observer=new ResizeObserver(update);observer.observe(header);return()=>observer.disconnect();
+  },[!!editorRail]);
   useEffect(()=>{
     if(!navOpen)return;
     nav.current?.querySelector<HTMLAnchorElement>('a')?.focus();
     const onEscape=(e:KeyboardEvent)=>{if(e.key==='Escape'){setNavOpen(false);toggle.current?.focus();}};
     document.addEventListener('keydown',onEscape);return()=>document.removeEventListener('keydown',onEscape);
   },[navOpen]);
+  // Typed content editing has a dedicated rail, not the general site
+  // directory navigation. The portal mount remains stable when collapsed.
+  if(editorRail)return <div ref={railShell} className={'kern-admin kern-studio studio-editor-mode studio-editor-rail-mode'+(editorRail.open?'':' studio-editor-rail-collapsed')}>
+    <a className="kern-admin-skip studio-skip" href={'#'+mainId}>Skip to editor</a>
+    <header ref={railTopbar} className="studio-topbar studio-editor-topbar">{topbar}</header>
+    <aside id="studio-editor-rail" className="studio-editor-rail" aria-label="Editing tools" hidden={!editorRail.open}
+      onKeyDown={e=>{if(e.key==='Escape'&&!e.defaultPrevented&&window.matchMedia('(max-width:900px)').matches&&e.currentTarget.contains(e.target as Node)&&!(e.target as Element).closest('[role=menu],[role=dialog]')){e.preventDefault();editorRail.onClose();}}}>
+      <div className="studio-editor-rail-heading"><h2 id="studio-editor-rail-heading" tabIndex={-1}>Editing tools</h2><button type="button" className="studio-icon-button" aria-label="Close editing tools" onClick={editorRail.onClose}><StudioIcon name="close"/></button></div>
+      <div id="kern-content-editor-rail" className="studio-editor-rail-content" ref={editorRail.onMount}/>
+    </aside>
+    <main id={mainId} tabIndex={-1} className="studio-main studio-main-editor">{children}</main>
+  </div>;
   return <div className={'kern-admin kern-studio'+(editor?' studio-editor-mode':'')}>
     <a className="kern-admin-skip studio-skip" href={'#'+mainId}>Skip to {editor?'editor':'content'}</a>
     <aside className={'studio-nav-pane'+(navOpen?' studio-nav-open':'')} aria-label="Site workspace">

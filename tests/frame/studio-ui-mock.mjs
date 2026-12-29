@@ -194,11 +194,11 @@ try{
   assert(requestLog.filter(x=>x.kind==='save').at(-1).input.body.includes('Studio content edit'));
   await shot('editor-desktop');
   await page.setViewportSize({width:390,height:844});await shot('editor-mobile');
-  const details=page.getByRole('button',{name:'Details',exact:true});if(await details.getAttribute('aria-expanded')==='true')await details.click();
+  const details=page.getByRole('button',{name:'Inspector',exact:true});if(await details.getAttribute('aria-expanded')==='true')await details.click();
   await details.click();await page.waitForFunction(()=>document.activeElement?.id==='studio-inspector-heading');
-  await page.getByRole('button',{name:'Back to editor',exact:true}).click();await page.waitForFunction(()=>document.activeElement?.textContent?.trim()==='Details');
+  await page.getByRole('button',{name:'Close inspector',exact:true}).click();await page.waitForFunction(()=>document.activeElement?.textContent?.trim()==='Inspector');
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Mobile editor overflow');
-  await page.getByRole('link',{name:'Back to pages',exact:true}).click();
+  await page.getByRole('link',{name:'Pages',exact:true}).click();
   await page.getByRole('link',{name:'Example page 123',exact:true}).waitFor();assert.equal(page.url(),returnUrl);
   await page.waitForFunction(()=>document.activeElement?.textContent==='Example page 123');
   await page.getByRole('button',{name:'Clear filters'}).click();await page.getByText('Showing 1–25 of 125',{exact:true}).waitFor();
@@ -229,7 +229,7 @@ try{
   assert.deepEqual(custom.fields,{industry:'Fictional industry'});
   await page.reload();await page.getByLabel('Industry',{exact:true}).waitFor();
   assert.equal(await page.getByLabel('Optional caption (optional)',{exact:true}).inputValue(),'');
-  await page.getByRole('link',{name:'Back to case studies',exact:true}).click();
+  await page.getByRole('link',{name:'Case studies',exact:true}).click();
   await page.getByRole('link',{name:'Registry driven example',exact:true}).waitFor();
   assert(await page.getByRole('columnheader',{name:'Industry'}).count());
   // A fresh synthetic site has no release. First explicit mixed content/layout

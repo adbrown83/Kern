@@ -69,8 +69,15 @@ const ck=(name,result)=>{assert(result,name);checks++;console.log('PASS '+name);
     // Use Studio's genuine native List View, selecting the exact Gallery
     // root by its actual client ID, not a forced pointer or store dispatch.
     const galleryId=await gallery().getAttribute('data-block');assert(galleryId);
-    const outlineButton=page.getByRole('button',{name:'Outline',exact:true});
-    await activate(outlineButton,'Compact native Outline');
+    const railToggle=page.getByRole('button',{name:'Editing tools',exact:true});
+    if(await railToggle.getAttribute('aria-expanded')==='false')await activate(railToggle,'Compact editing drawer');
+    const outlineButton=page.getByRole('tab',{name:'Outline',exact:true});
+    if(await outlineButton.getAttribute('aria-selected')!=='true'){
+      const addTab=page.getByRole('tab',{name:'Add Block',exact:true});await tabTo(addTab,'Native selected Add Block tab');
+      await page.keyboard.press('ArrowRight');
+      ck('native tab arrow focuses and activates Outline',await focused(outlineButton)&&await outlineButton.getAttribute('aria-selected')==='true');
+      await inView(outlineButton,'Compact native Outline');
+    }
     const tree=page.getByRole('treegrid',{name:'Block navigation structure'});await tree.waitFor();
     const galleryRow=tree.locator('a[href="#block-'+galleryId+'"]');await galleryRow.waitFor();
     await activate(galleryRow,'Exact Gallery Outline row');
@@ -78,7 +85,7 @@ const ck=(name,result)=>{assert(result,name);checks++;console.log('PASS '+name);
     for(let i=0;i<50&&!(await selected(gallery()));i++)await page.waitForTimeout(100);
     ck('320px native Outline selected exact Gallery root',await selected(gallery()));
     await shot('gallery-outline-selection-320');
-    await activate(outlineButton,'Close native Outline');await tree.waitFor({state:'detached'});
+    await activate(page.getByRole('button',{name:'Close editing tools',exact:true}),'Close editing drawer');await tree.waitFor({state:'hidden'});
     assert(await selected(gallery()),'Closing Outline preserves exact selected Gallery');
     async function openAdd(){
       const tools=page.getByRole('button',{name:'Block tools',exact:true});

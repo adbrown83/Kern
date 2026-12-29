@@ -7,6 +7,7 @@ const {chromium}=require(process.env.QUILL_PLAYWRIGHT_MODULE||'playwright');
 const origin=new URL(process.env.QUILL_EDITOR_ORIGIN||'http://127.0.0.1:5189');
 assert.ok(['127.0.0.1','localhost','[::1]'].includes(origin.hostname)&&origin.pathname==='/'&&!origin.username&&!origin.password);
 const root=path.resolve(__dirname,'../..');
+const dock=process.env.QUILL_DOCKED==='1';
 const fixture=name=>fs.readFileSync(path.join(root,'contracts/fixtures',name+'.html'),'utf8');
 const base=fixture('kern-managed-image-base'),body=base+'\n\n'+base;
 const hash='5f850cb9de1cb25c34561b1cafebe022fcea2b23299de8fc839aea189ddaf45e',src='/media/'+hash+'/'+hash+'.png';
@@ -26,7 +27,7 @@ const item={id:42,title:'Kernel sample',default_alt:'A simple yellow kernel illu
  const number=async(name,value)=>{const field=page.getByRole('spinbutton',{name,exact:true});await field.fill(String(value));await field.press('Tab')};
  const save=async()=>{await page.getByRole('button',{name:'Save fixture',exact:true}).click();assert.match(await status(),/Valid \/ Clean/)};
  try{
-  await page.goto(origin.origin+'/?mode=managedImage');await imgs().first().waitFor();assert.equal(await canonical(),body);
+  await page.goto(origin.origin+'/?mode=managedImage'+(dock?'&dock=1':''));await imgs().first().waitFor();assert.equal(await canonical(),body);
   const names=['caption','width','height','custom','cropWide','cropContain','square','widthCrop','dimAuto','reset','focalOnly','dec','bothAuto','captionDec'];
   for(const name of names){
    const source=fixture('kern-image-control-'+name);
@@ -35,7 +36,7 @@ const item={id:42,title:'Kernel sample',default_alt:'A simple yellow kernel illu
    if(name!=='captionDec')assert.equal(result.serialized,source);
   }
   check('13 genuine pinned native canonical variants roundtrip; decorative caption rejected');
-  await imgs().first().click();await ratio('Wide (16:9)');
+  await imgs().first().click();if(dock)assert.ok(await page.locator('#test-block-inspector #kern-image-settings').isVisible());await ratio('Wide (16:9)');
   await number('Focal point left position',25);await number('Focal point top position',75);
   assert.equal(await canonical(),fixture('kern-image-control-cropWide')+'\n\n'+base);
   await page.getByRole('radio',{name:'Contain',exact:true}).click();assert.match(await canonical(),/object-fit:contain;object-position:25% 75%/);

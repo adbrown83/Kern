@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { BlockCanvas, BlockEditorProvider, BlockList, Inserter, __experimentalListView as NativeListView, store as blockEditorStore } from '@wordpress/block-editor';
+import { createPortal } from 'react-dom';
+import { BlockCanvas, BlockEditorProvider, BlockList, Inserter, __experimentalLibrary as NativeLibrary, __experimentalListView as NativeListView, store as blockEditorStore } from '@wordpress/block-editor';
 import { useSelect, useDispatch } from '@wordpress/data';
 import { SlotFillProvider, SelectControl } from '@wordpress/components';
 import { createBlock, getBlockType, parse, serialize } from '@wordpress/blocks';
@@ -19,6 +20,13 @@ export type FixtureEditorProps = LayoutContract & {
   layoutStylesheet?: ThemeEditorStylesheet;
   enableManagedMedia?: boolean;
   expectsGalleryStyle?: boolean;
+  /** undefined retains inline tools for layout/legacy; null waits for typed shell mount. */
+  editorRailTarget?: HTMLElement|null;
+  onEditorRailInsert?: ()=>void;
+  onEditorRailClose?: ()=>void;
+  editorInspectorTarget?: HTMLElement|null;
+  onEditorInspectorOpen?: ()=>void;
+  onEditorSelectionChange?: (id:string|null)=>void;
   initialMarkup: string;
   onPersistentMarkupChange: (markup: string) => void;
   onReady?: () => void;
@@ -39,13 +47,24 @@ const settings = {
   // arbitrary design attributes in this deliberately constrained block set.
 };
 
-// Native pinned API: Gutenberg's exported List View is still explicitly
-// experimental. Keep it behind this one adapter; no private store unlock or
-// duplicate tree. It shares the exact same provider and block identities.
-function EditorTools({empty,managedMedia,siteContextControl,siteContextAvailable,showSiteContext,onToggleSiteContext,onPaste,onDrop}:{empty:boolean;managedMedia:boolean;siteContextControl:boolean;siteContextAvailable:boolean;showSiteContext:boolean;onToggleSiteContext:()=>void;onPaste:React.ClipboardEventHandler<HTMLDivElement>;onDrop:React.DragEventHandler<HTMLDivElement>}) {
+// Native pinned API: Gutenberg's exported Library and List View are explicitly
+// experimental. Keep them behind this adapter; both docked portals share the
+// one BlockEditorProvider, native selection, history and canonical source. No
+// private store unlock, duplicate tree/editor or reimplemented block picker.
+function EditorTools({empty,managedMedia,siteContextControl,siteContextAvailable,showSiteContext,onToggleSiteContext,onPaste,onDrop,editorRailTarget,onEditorRailInsert,onEditorRailClose,editorInspectorTarget,onEditorInspectorOpen,onEditorSelectionChange}:{empty:boolean;managedMedia:boolean;siteContextControl:boolean;siteContextAvailable:boolean;showSiteContext:boolean;onToggleSiteContext:()=>void;onPaste:React.ClipboardEventHandler<HTMLDivElement>;onDrop:React.DragEventHandler<HTMLDivElement>;editorRailTarget?:HTMLElement|null;onEditorRailInsert?:()=>void;onEditorRailClose?:()=>void;editorInspectorTarget?:HTMLElement|null;onEditorInspectorOpen?:()=>void;onEditorSelectionChange?:(id:string|null)=>void}) {
   const [outline,setOutline]=useState(false);
+  const [railTab,setRailTab]=useState<'add'|'outline'>('add');
+  const docked=editorRailTarget!==undefined;
+  const settingsDocked=editorInspectorTarget!==undefined;
+  const justInserted=useRef(false);
+  const addTab=useRef<HTMLButtonElement>(null),outlineTab=useRef<HTMLButtonElement>(null);
+  const chooseTab=(tab:'add'|'outline',focus=false)=>{if(tab!==railTab)hideInsertionPoint();setRailTab(tab);if(focus)(tab==='add'?addTab: outlineTab).current?.focus()};
+  const railKeys=(event:React.KeyboardEvent)=>{
+    if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();
+    const next=event.key==='Home'?'add':event.key==='End'?'outline':railTab==='add'?'outline':'add';chooseTab(next,true);
+  };
   const panel=useRef<HTMLDivElement>(null);
-  const {updateBlockAttributes,removeBlocks}=useDispatch(blockEditorStore);
+  const {updateBlockAttributes,removeBlocks,hideInsertionPoint}=useDispatch(blockEditorStore);
   const selected=useSelect(select=>{
     const editor=select(blockEditorStore),id=editor.getSelectedBlockClientId();
     const name=id?editor.getBlockName(id):null;
@@ -54,6 +73,7 @@ function EditorTools({empty,managedMedia,siteContextControl,siteContextAvailable
     const inside=id&&name&&['core/group','core/columns','core/column','core/list','core/list-item','core/buttons','core/quote'].includes(name)&&editor.hasInserterItems(id);
     return {id,name,root,siblings:!!siblings,inside:!!inside,canRemove:!!id&&editor.canRemoveBlock(id),level:name==='core/heading'&&id?editor.getBlockAttributes(id)?.level??2:2};
   },[]);
+  useEffect(()=>{onEditorSelectionChange?.(selected.id??null)},[selected.id,onEditorSelectionChange]);
   const label=selected.name?getBlockType(selected.name)?.title??selected.name:null;
   function focusToolbar(){
     const editor=panel.current?.closest('.kern-editor');
@@ -72,40 +92,71 @@ function EditorTools({empty,managedMedia,siteContextControl,siteContextAvailable
       requestAnimationFrame(focus);
     }
   }
-  return <div className="kern-editor-tools" ref={panel} onPasteCapture={onPaste} onDropCapture={onDrop}>
-    <div className="kern-editor-actions" aria-label="Block editor actions">
-      <Inserter shouldDirectInsert={false} toggleProps={{className:'block-editor-inserter__toggle kern-editor-tool',label:'Add block',children:'Add block'}}/>
-      <button className="kern-editor-tool" type="button" aria-expanded={outline} aria-controls="kern-block-outline" onClick={()=>setOutline(v=>!v)}>Outline</button>
-      <button className="kern-editor-tool" type="button" disabled={!selected.id} onClick={focusToolbar}>Block tools</button>
-      {managedMedia&&selected.name==='core/image'&&<button className="kern-editor-tool" type="button" onClick={()=>{
-        const target=panel.current?.closest('.kern-editor')?.querySelector<HTMLElement>('#kern-image-settings');target?.focus();target?.scrollIntoView({block:'nearest'});
-      }}>Image settings</button>}
-      {managedMedia&&selected.name==='core/gallery'&&<button className="kern-editor-tool" type="button" onClick={()=>{
-        const target=panel.current?.closest('.kern-editor')?.querySelector<HTMLElement>('#kern-gallery-settings');target?.focus();target?.scrollIntoView({block:'nearest'});
-      }}>Gallery settings</button>}
-      {siteContextControl&&<button className="kern-editor-tool" type="button" disabled={!siteContextAvailable} aria-pressed={showSiteContext} onClick={onToggleSiteContext}>{showSiteContext?'Hide Site Context':'Show Site Context'}</button>}
-      <span aria-live="polite">{label?`${label} selected`:'Select a block to edit its settings.'}</span>
-    </div>
-    {selected.id&&selected.name==='core/heading'&&<div className="kern-selected-settings" aria-label="Heading settings">
+  const headingSettings=selected.id&&selected.name==='core/heading'&&<div id="kern-heading-settings" tabIndex={-1} className="kern-selected-settings" aria-label="Heading settings">
       <SelectControl label="Heading level" value={String(selected.level)} options={[1,2,3,4,5,6].map(level=>({label:`H${level}`,value:String(level)}))} onChange={value=>{
         const level=Number(value);if(selected.id&&Number.isInteger(level)&&level>=1&&level<=6)updateBlockAttributes(selected.id,{level});
       }}/>
-    </div>}
-    {empty&&<p className="kern-empty-content-hint">Start writing in the editable body below, or choose Add block. Open Outline to navigate, move or remove blocks.</p>}
-    {outline&&<div className="kern-block-outline" id="kern-block-outline" aria-label="Block outline">
+    </div>;
+  const managedSettings=managedMedia&&(selected.name==='core/image'||selected.name==='core/gallery');
+  const inspector=editorInspectorTarget?createPortal(<div className="kern-docked-block-settings" id="kern-block-settings" tabIndex={-1} aria-label="Selected block settings" onPasteCapture={onPaste} onDropCapture={onDrop}>
+    {headingSettings}
+    <ManagedImageContentControls/>
+    <ManagedGalleryControls/>
+    {!selected.id?<p>Select a block in the canvas or Outline to see its settings.</p>:!headingSettings&&!managedSettings?<p>Use Block tools to edit the available controls. This block has no additional supported settings.</p>:null}
+  </div>,editorInspectorTarget):null;
+  const focusSettings=(id:string)=>{
+    if(settingsDocked){
+      onEditorInspectorOpen?.();
+      requestAnimationFrame(()=>requestAnimationFrame(()=>{
+        const target=editorInspectorTarget?.querySelector<HTMLElement>('#'+id);target?.focus();target?.scrollIntoView({block:'nearest'});
+      }));
+    }else{
+      const target=panel.current?.closest('.kern-editor')?.querySelector<HTMLElement>('#'+id);target?.focus();target?.scrollIntoView({block:'nearest'});
+    }
+  };
+  const outlineContent=<div className="kern-block-outline" id="kern-block-outline" aria-label="Block outline">
       <p>Choose a block to edit it. Use the native movers or the insertion and removal controls below. Styles, custom block names, locks and visibility are not supported.</p>
-      <div className="kern-outline-tree"><NativeListView showBlockMovers isExpanded focusOnMount description="Page block hierarchy"/></div>
+      <div className="kern-outline-tree"><NativeListView showBlockMovers isExpanded focusOnMount={!docked} description="Page block hierarchy"/></div>
       <div className="kern-editor-actions">
         {selected.siblings&&selected.id&&<Inserter clientId={selected.id} rootClientId={selected.root??''} shouldDirectInsert={false} toggleProps={{className:'block-editor-inserter__toggle kern-editor-tool',label:'Add before selected block',children:'Add before selected block'}}/>}
         {selected.siblings&&<Inserter rootClientId={selected.root??''} shouldDirectInsert={false} toggleProps={{className:'block-editor-inserter__toggle kern-editor-tool',label:'Add after selected block',children:'Add after selected block'}}/>}
         {selected.canRemove&&selected.id&&<button className="kern-editor-tool" type="button" onClick={()=>{if(selected.id)removeBlocks([selected.id],true)}}>Remove selected block</button>}
         {selected.inside&&selected.id&&<Inserter rootClientId={selected.id} isAppender shouldDirectInsert={false} toggleProps={{className:'block-editor-inserter__toggle kern-editor-tool',label:'Add inside selected block',children:'Add inside selected block'}}/>}
       </div>
-    </div>}
-  </div>;
+    </div>;
+  const rail=editorRailTarget?createPortal(<div className="kern-docked-editor-tools" onPasteCapture={onPaste} onDropCapture={onDrop}>
+    <div className="kern-editor-rail-tabs" role="tablist" aria-label="Editing tools" onKeyDown={railKeys}>
+      <button ref={addTab} type="button" role="tab" id="kern-rail-add-tab" aria-selected={railTab==='add'} aria-controls="kern-rail-add-panel" tabIndex={railTab==='add'?0:-1} onClick={()=>chooseTab('add')}>Add Block</button>
+      <button ref={outlineTab} type="button" role="tab" id="kern-rail-outline-tab" aria-selected={railTab==='outline'} aria-controls="kern-rail-outline-panel" tabIndex={railTab==='outline'?0:-1} onClick={()=>chooseTab('outline')}>Outline</button>
+    </div>
+    {/* Native Library focuses Search on mount. Keeping both actual panels
+        mounted but hidden prevents it from stealing keyboard tab focus and
+        preserves search/outline state while only one panel is accessible. */}
+    <div className="kern-editor-rail-panel" role="tabpanel" id="kern-rail-add-panel" aria-labelledby="kern-rail-add-tab" hidden={railTab!=='add'}>
+      <NativeLibrary shouldFocusBlock showInserterHelpPanel={false} onSelect={blocks=>{if(blocks){justInserted.current=true;onEditorRailInsert?.();queueMicrotask(()=>{justInserted.current=false})}}} onClose={()=>{if(!justInserted.current){if(onEditorRailClose)onEditorRailClose();else chooseTab('outline',true)}}}/>
+    </div>
+    <div className="kern-editor-rail-panel" role="tabpanel" id="kern-rail-outline-panel" aria-labelledby="kern-rail-outline-tab" hidden={railTab!=='outline'}>
+      {outlineContent}
+    </div>
+  </div>,editorRailTarget):null;
+  return <>{rail}{inspector}<div className="kern-editor-tools" ref={panel} onPasteCapture={onPaste} onDropCapture={onDrop}>
+    <div className="kern-editor-actions" aria-label="Block editor actions">
+      {!docked&&<Inserter shouldDirectInsert={false} toggleProps={{className:'block-editor-inserter__toggle kern-editor-tool',label:'Add block',children:'Add block'}}/>}
+      {!docked&&<button className="kern-editor-tool" type="button" aria-expanded={outline} aria-controls="kern-block-outline" onClick={()=>setOutline(v=>!v)}>Outline</button>}
+      <button className="kern-editor-tool" type="button" disabled={!selected.id} onClick={focusToolbar}>Block tools</button>
+      {managedMedia&&selected.name==='core/image'&&<button className="kern-editor-tool" type="button" onClick={()=>focusSettings('kern-image-settings')}>Image settings</button>}
+      {managedMedia&&selected.name==='core/gallery'&&<button className="kern-editor-tool" type="button" onClick={()=>focusSettings('kern-gallery-settings')}>Gallery settings</button>}
+      {settingsDocked&&selected.id&&!managedSettings&&<button className="kern-editor-tool" type="button" onClick={()=>focusSettings(selected.name==='core/heading'?'kern-heading-settings':'kern-block-settings')}>Block settings</button>}
+      {siteContextControl&&<button className="kern-editor-tool" type="button" disabled={!siteContextAvailable} aria-pressed={showSiteContext} onClick={onToggleSiteContext}>{showSiteContext?'Hide Site Context':'Show Site Context'}</button>}
+      <span aria-live="polite">{label?`${label} selected`:'Select a block to edit its settings.'}</span>
+    </div>
+    {!settingsDocked&&headingSettings}
+    {empty&&<p className="kern-empty-content-hint">{docked?'Start writing in the editable body below, or choose Add Block in the editing rail. Open Outline to navigate, move or remove blocks.':'Start writing in the editable body below, or choose Add block. Open Outline to navigate, move or remove blocks.'}</p>}
+    {!docked&&outline&&outlineContent}
+  </div></>;
 }
 
-export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady, onInvalidBlocks, onContextValidity, readOnly = false, mode='content',layoutFields,layoutParts,layoutEntryId,siteContext,layoutStylesheet,enableManagedMedia=false,expectsGalleryStyle }: FixtureEditorProps) {
+export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady, onInvalidBlocks, onContextValidity, readOnly = false, mode='content',layoutFields,layoutParts,layoutEntryId,siteContext,layoutStylesheet,enableManagedMedia=false,expectsGalleryStyle,editorRailTarget,onEditorRailInsert,onEditorRailClose,editorInspectorTarget,onEditorInspectorOpen,onEditorSelectionChange }: FixtureEditorProps) {
   const managedMedia=enableManagedMedia&&mode==='content';
   const contract:LayoutContract={mode,layoutFields,layoutParts,layoutEntryId,managedMedia};
   const sourceStyle=mode==='content'?siteContext?.stylesheet:layoutStylesheet??siteContext?.stylesheet;
@@ -261,7 +312,7 @@ export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady
       <div className="kern-editor-history" aria-label="Editor history">
         <button type="button" onClick={undo} disabled={history.past.length===0&&(!issue||history.present==='')}>Undo</button>
         <button type="button" onClick={redo} disabled={issue!==null||history.future.length===0}>Redo</button>
-        {blocks.length===0&&<button type="button" onClick={()=>update([createBlock('core/paragraph',{content:''})])}>Add paragraph</button>}
+        {editorRailTarget===undefined&&blocks.length===0&&<button type="button" onClick={()=>update([createBlock('core/paragraph',{content:''})])}>Add paragraph</button>}
       </div>
       {issue&&<p role="alert">{issue} Finish the block or undo the change before saving.</p>}
       {pasteNotice&&<p role="status">{pasteNotice}</p>}
@@ -276,7 +327,7 @@ export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady
         <LayoutContractContext.Provider value={contract}>
         <BlockEditorProvider value={blocks} settings={allowedSettings}
           onInput={(next) => update(next)} onChange={(next) => update(next)}>
-          <EditorTools empty={blocks.length===0||(blocks.length===1&&blocks[0].name==='core/paragraph'&&serialize(blocks)===emptyParagraphMarkup())} managedMedia={managedMedia} siteContextControl={mode==='content'} siteContextAvailable={mode==='content'&&!!context.sections} showSiteContext={showSiteContext} onToggleSiteContext={()=>setShowSiteContext(v=>!v)} onPaste={onPaste} onDrop={rejectExternalDrop}/>
+          <EditorTools empty={blocks.length===0||(blocks.length===1&&blocks[0].name==='core/paragraph'&&serialize(blocks)===emptyParagraphMarkup())} managedMedia={managedMedia} siteContextControl={mode==='content'} siteContextAvailable={mode==='content'&&!!context.sections} showSiteContext={showSiteContext} onToggleSiteContext={()=>setShowSiteContext(v=>!v)} onPaste={onPaste} onDrop={rejectExternalDrop} editorRailTarget={editorRailTarget} onEditorRailInsert={onEditorRailInsert} onEditorRailClose={onEditorRailClose} editorInspectorTarget={editorInspectorTarget} onEditorInspectorOpen={onEditorInspectorOpen} onEditorSelectionChange={onEditorSelectionChange}/>
           <BlockCanvas height="640px" styles={[...(managedMedia?[{css:galleryCss}]:[]),{ css },{css: `.kern-layout-slot{display:grid;gap:.35rem;padding:1rem;border:1px dashed #74837b;background:#f6f7f5;color:#172720}.kern-layout-slot small{font-size:.75em}.kern-layout-slot label{display:grid;gap:.25rem}.kern-layout-slot select{max-width:100%}[data-kern-protected]{pointer-events:none;user-select:none}.kern-content .wp-block-image .components-resizable-box__handle{display:none!important}.kern-content [data-type="core/gallery"] .block-editor-media-placeholder__upload-button{display:none!important}`}] }>
             {showSiteContext&&context.sections?.header_html}
             <main className="kern-content" onKeyDownCapture={onHistoryKey} onPasteCapture={onPaste} onDropCapture={rejectExternalDrop}>
@@ -286,8 +337,7 @@ export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady
             </main>
             {showSiteContext&&context.sections?.footer_html}
           </BlockCanvas>
-          <ManagedImageContentControls/>
-          <ManagedGalleryControls/>
+          {editorInspectorTarget===undefined&&<><ManagedImageContentControls/><ManagedGalleryControls/></>}
         </BlockEditorProvider>
         </LayoutContractContext.Provider>
         </ManagedMediaContext.Provider>

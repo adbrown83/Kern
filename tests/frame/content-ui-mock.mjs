@@ -140,10 +140,11 @@ try{
   // A global pending site receipt must not be mistaken for a legacy item receipt.
   await page.getByRole('link',{name:'Homepage',exact:true}).click();
   await page.getByRole('heading',{name:'Edit page',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Inspector',exact:true}).click();
   assert.equal(await page.getByLabel('Path',{exact:true}).getAttribute('readonly'),'');
   assert(await page.getByRole('button',{name:'Publish',exact:true}).isDisabled());
   assert.equal(await page.getByRole('button',{name:'Check publication status',exact:true}).count(),0);
-  await page.getByRole('link',{name:'Back to pages',exact:true}).click();
+  await page.getByRole('link',{name:'Pages',exact:true}).click();
   await page.getByRole('button',{name:'Resume pending publication',exact:true}).click();
   await page.getByText('The selected revisions are live.',{exact:false}).waitFor();
   const batch=requestLog.filter(x=>x.kind==='publish').at(-1).input;
@@ -160,6 +161,7 @@ try{
   await page.getByLabel('Summary',{exact:true}).fill('Synthetic service summary');
   await page.getByRole('button',{name:'Create draft',exact:true}).click();
   await page.getByRole('heading',{name:'Edit service',exact:true}).waitFor({timeout:60000});
+  await page.getByRole('button',{name:'Inspector',exact:true}).click();
   assert.ok(newId&&page.url().endsWith('/admin/content/'+newId));
   const status=page.locator('.kern-admin-status [role=status]');
   await status.filter({hasText:'Draft saved. Not published.'}).waitFor({timeout:60000});
@@ -194,6 +196,7 @@ try{
   assert.deepEqual(one.selection,[{id:newId,revision_id:created.draft.id}]);
   assert.equal(privateDraft.published_revision_id,null);assert(home.published_revision_id);
   const previouslyLive=created.published_revision_id;
+  await page.getByRole('tab',{name:'Details',exact:true}).click();
   await page.getByLabel('Summary',{exact:true}).fill('New draft for failed build');await save.click();
   await status.filter({hasText:'Draft saved. Not published.'}).waitFor();
   failNextBuild=true;await publish.click();

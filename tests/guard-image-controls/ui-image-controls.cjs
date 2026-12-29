@@ -58,7 +58,16 @@ const para=s=>'<!-- wp:paragraph -->\n<p>'+s+'</p>\n<!-- /wp:paragraph -->';
   let selected=false;
   for(let i=0;i<50;i++){selected=await block.evaluate(el=>el.classList.contains('is-selected')||el.getAttribute('aria-selected')==='true');if(selected)break;await p.waitForTimeout(100);}
   assert(selected,'actual intended native block selected');
-  await p.getByRole('region',{name:'Image content settings'}).waitFor();return block;
+  await openBlockInspector(p);await p.getByRole('region',{name:'Image content settings'}).waitFor();return block;
+ }
+ async function openBlockInspector(p){
+  // Use real visible workspace controls and normal keyboard activation; a
+  // floating native block toolbar can overlap the center shortcut.
+  const toggle=p.getByRole('button',{name:'Inspector',exact:true});
+  if(await toggle.getAttribute('aria-expanded')!=='true'){await toggle.focus();await toggle.press('Enter');}
+  const block=p.getByRole('tab',{name:'Block',exact:true});await block.waitFor();
+  if(await block.getAttribute('aria-selected')!=='true'){await block.focus();await block.press('Enter');}
+  assert.equal(await block.getAttribute('aria-selected'),'true');
  }
  async function ratio(p,label){
   const ctl=p.getByRole('region',{name:'Image content settings'}).getByRole('combobox',{name:'Aspect ratio',exact:true});
@@ -79,12 +88,13 @@ const para=s=>'<!-- wp:paragraph -->\n<p>'+s+'</p>\n<!-- /wp:paragraph -->';
   // Select this exact occurrence through the real native Outline, then
   // close it and return to the selected block toolbar before captioning.
   const id=await block.getAttribute('id');assert.ok(id,'exact native Image occurrence id');
-  const outline=p.getByRole('button',{name:'Outline',exact:true});
-  await outline.click();
-  await p.locator('.kern-block-outline').locator('a[href="#'+id+'"]').click();
-  await outline.click();
+  const toggle=p.getByRole('button',{name:'Editing tools',exact:true});if(await toggle.getAttribute('aria-expanded')!=='true'){await toggle.focus();await toggle.press('Enter');}
+   const rail=p.locator('#kern-content-editor-rail');
+  await rail.getByRole('tab',{name:'Outline',exact:true}).click();
+  await rail.locator('a[href="#'+id+'"]').click();
+  await rail.getByRole('tab',{name:'Add Block',exact:true}).click();
   assert(await block.evaluate(el=>el.classList.contains('is-selected')||el.getAttribute('aria-selected')==='true'),'exact intended Image still selected after Outline');
-  await p.getByRole('button',{name:'Block tools',exact:true}).click();
+  const nativeTools=p.getByRole('button',{name:'Block tools',exact:true});await nativeTools.focus();await nativeTools.press('Enter');
   const toolbar=p.getByRole('button',{name:'Add caption',exact:true});
   await toolbar.waitFor();await toolbar.click();
   const editor=block.locator('figcaption[contenteditable=true]');
