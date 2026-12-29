@@ -1,3 +1,4 @@
+import { registerLayoutBlocks, permittedLayoutBlocks, type LayoutContract } from './layoutBlocks';
 import { createBlock, parse, serialize, setDefaultBlockName, setGroupingBlockName, setUnregisteredTypeHandlerName } from '@wordpress/blocks';
 import { init as initParagraph } from '@wordpress/block-library/build-module/paragraph/index.mjs';
 import { init as initHeading } from '@wordpress/block-library/build-module/heading/index.mjs';
@@ -25,6 +26,7 @@ export function initialize() {
   // The package README explicitly documents per-block index.mjs init imports.
   initParagraph(); initHeading(); initImage(); initGroup(); initMissing();
   initList(); initListItem(); initButtons(); initButton(); initColumns(); initColumn(); initQuote(); initSeparator(); initSpacer();
+  registerLayoutBlocks();
   setDefaultBlockName('core/paragraph');
   setGroupingBlockName('core/group');
   setUnregisteredTypeHandlerName('core/missing');
@@ -131,9 +133,16 @@ const spacerHeight = (v: unknown) => typeof v === 'string' && /^(?:0|[1-9][0-9]{
 const constrainedLayout = (v: unknown) => v === undefined || (typeof v === 'object' && v !== null &&
   Object.keys(v).length === 1 && (v as {type?:unknown}).type === 'constrained');
 
-function blockIssue(block: Block, parent?: string): string | null {
+function blockIssue(block: Block, parent: string|undefined, contract:LayoutContract): string | null {
   const { name, isValid, attributes: a = {}, innerBlocks: children = [] } = block;
-  if (!isValid || !known.has(name)) return 'Unrecognized or invalid block.';
+  if (!isValid) return 'Unrecognized or invalid block.';
+  if (name.startsWith('kern/')) {
+    if (parent || !permittedLayoutBlocks(contract).includes(name) || children.length) return 'This layout binding is not allowed here.';
+    if (name==='kern/field') return only(a,['key']) && typeof a.key==='string' && (contract.layoutFields??[]).includes(a.key) ? null : 'Choose a supported field binding.';
+    if (name==='kern/part') return only(a,['id']) && typeof a.id==='string' && (contract.layoutParts??[]).includes(a.id) && (contract.mode!=='part'||(a.id!=='header'&&a.id!=='footer'&&a.id!==contract.layoutEntryId)) ? null : 'Choose a supported template part.';
+    return only(a,[]) ? null : 'This layout binding has unsupported attributes.';
+  }
+  if (!known.has(name)) return 'Unrecognized or invalid block.';
   if (restrictedParents[name] && restrictedParents[name] !== parent) return 'This block is outside its required container.';
   const leaf = () => children.length===0;
   const container = () => children.length>0 && children.every(c=>rootTypes.has(c.name as typeof allowedBlockTypes[number]));
@@ -181,13 +190,23 @@ function blockIssue(block: Block, parent?: string): string | null {
   }
   return supported ? null : 'The '+name.replace('core/','')+' block uses an unsupported setting or incomplete content.';
 }
-export function compatibilityIssue(blocks: Block[]): string | null {
+export function compatibilityIssue(blocks: Block[], contract: LayoutContract = {}): string | null {
+  const contentSlots=blocks.filter(b=>b.name==='kern/content').length;
+  if(contract.mode==='template') {
+    if(contentSlots!==1)return 'This template requires exactly one direct content slot.';
+    if(blocks.filter(b=>b.name==='kern/title').length>1)return 'This template can contain at most one title binding.';
+    const first=blocks[0],last=blocks.at(-1);
+    const partRefs=blocks.filter(b=>b.name==='kern/part');
+    if(first?.name!=='kern/part'||first.attributes.id!=='header'||last?.name!=='kern/part'||last.attributes.id!=='footer'||
+       partRefs.filter(b=>b.attributes.id==='header').length!==1||partRefs.filter(b=>b.attributes.id==='footer').length!==1)return 'Templates must begin with the header part and end with the footer part, once each.';
+  }
+  if(contract.mode==='part' && blocks.filter(b=>b.name==='kern/navigation').length>1)return 'The header can contain at most one primary navigation binding.';
   let count=0;
   function walk(nodes: Block[], parent: string|undefined, depth: number): string | null {
     if (depth>8 && nodes.length) return 'The document exceeds eight levels of supported nesting.';
     for(const block of nodes) {
       if (++count>128) return 'The document exceeds 128 supported blocks.';
-      const own=blockIssue(block,parent);
+      const own=blockIssue(block,parent,contract);
       if (own) return own;
       const nested=walk(block.innerBlocks??[],block.name,depth+1);
       if (nested) return nested;
@@ -199,7 +218,7 @@ export function compatibilityIssue(blocks: Block[]): string | null {
 export function hasInvalidBlocks(blocks: Block[]): boolean {
   return compatibilityIssue(blocks)!==null;
 }
-export function inspectMarkup(markup: string) {
+export function inspectMarkup(markup: string, contract:LayoutContract = {}) {
   initialize();
   // Exact bytes are retained even if Gutenberg recognizes a repair or migration.
   // Do not silently canonicalize an API/imported body. A reviewed migration can
@@ -207,10 +226,30 @@ export function inspectMarkup(markup: string) {
   try {
     const blocks = parse(markup);
     const serialized = serialize(blocks);
-    const issue = compatibilityIssue(blocks) ??
+    const issue = compatibilityIssue(blocks, contract) ??
       (serialized !== markup ? 'The stored document is not byte-canonical for this editor version.' : null);
     return { blocks, isValid: issue === null, serialized, issue };
   } catch {
     return { blocks: [] as Block[], isValid: false, serialized: '', issue: 'The stored document could not be parsed safely.' };
   }
+}
+
+export function layoutFixtureMarkup() {
+  initialize();
+  return serialize([
+    createBlock('kern/part',{id:'header'}),
+    createBlock('kern/title'),
+    createBlock('kern/field',{key:'published_on'}),
+    createBlock('kern/content'),
+    createBlock('core/paragraph',{content:'A shared layout note.'}),
+    createBlock('kern/part',{id:'footer'}),
+  ]);
+}
+export function partFixtureMarkup() {
+  initialize();
+  return serialize([
+    createBlock('core/heading',{level:2,content:'Kern fixture'}),
+    createBlock('kern/navigation'),
+    createBlock('core/paragraph',{content:'A shared header note.'}),
+  ]);
 }
