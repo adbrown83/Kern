@@ -90,7 +90,9 @@ export async function readMedia(query:MediaQuery=defaultMediaQuery,signal?:Abort
   return value as MediaDirectory;
 }
 export async function readMediaLimits(signal?:AbortSignal):Promise<MediaLimits>{
-  const response=await fetch(endpoint+'/limits',{credentials:'same-origin',cache:'no-store',headers,signal});
+  let response:Response;
+  try{response=await fetch(endpoint+'/limits',{credentials:'same-origin',cache:'no-store',headers,signal});}
+  catch(e){if(signal?.aborted)throw e;throw new MediaApiError(0,'Current upload limits could not be verified. No upload was started. Retry after refreshing the library.');}
   if(!response.ok)throw new MediaApiError(response.status,'Current upload limits could not be verified. No upload was started. Retry after refreshing the library.');
   const value=await json(response);
   if(!isMediaLimits(value))throw new MediaApiError(500,'Current upload limits could not be verified. No upload was started. Retry after refreshing the library.');

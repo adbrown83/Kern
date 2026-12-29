@@ -2,7 +2,7 @@ import React,{useEffect,useId,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import type {ContentTypeDescriptor} from './content';
 import {ReviewDialog,StudioIcon,StudioShell} from './StudioShell';
-import {defaultMediaQuery,MEDIA_ACCEPT,MediaApiError,readMedia,readMediaItem,retireMedia,suggestMediaTitle,uploadMedia,validateMediaUpload,mediaByteLimitLabel} from './media';
+import {defaultMediaQuery,MEDIA_ACCEPT,MediaApiError,readMedia,readMediaItem,retireMedia,suggestMediaTitle,uploadMedia,mediaByteLimitLabel} from './media';
 import type {MediaDirectory,MediaFieldErrors,MediaItem,MediaLimits,MediaQuery,MediaStatus,MediaUploadProgress,MediaUploadResult} from './media';
 import './media.css';
 
@@ -52,8 +52,8 @@ function ImageUpload({limits,onUploaded,onBusy,onRefresh,onCancel}:{limits:Media
   async function submit(e:React.FormEvent){
     e.preventDefault();if(operation.current||uncertain||checking)return;
     if(!file){setFieldErrors({file:'Choose a PNG, JPEG or WebP image.'});input.current?.focus();return;}
-    const data={file,title,default_alt:alt},invalid=validateMediaUpload(data,currentLimits);
-    setFieldErrors(invalid);if(Object.keys(invalid).length)return;
+    const data={file,title,default_alt:alt};
+    setFieldErrors({});
     const ctrl=new AbortController();operation.current=ctrl;setProgress({phase:'checking'});onBusy(true);setError('');
     try{
       const result=await uploadMedia(data,ctrl.signal,value=>{if(mounted.current)setProgress(value);},value=>{if(mounted.current)setCurrentLimits(value);});

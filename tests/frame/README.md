@@ -83,7 +83,7 @@ Optional `FRAME_SCREENSHOTS` points to a disposable directory outside the
 checkout for visual inspection.
 
 Actual Chromium exercises 125-image pagination and search, grid/list
-selection, authenticated multipart XHR upload/status, rejection, dedup with
+selection, fresh deployment upload limits before multipart POST (including stale lower caps, malformed direct/list response and no POST on failure), authenticated multipart XHR upload/status, rejection, dedup with
 retained metadata, uncertain response followed by explicit refresh, retirement
 and role-aware controls, malformed nonlocal asset-path rejection plus exact primary/companion DTO validation (small originals with zero companions, larger originals with exact ordered widths, reject missing original digest, duplicated primary, missing companion, ratio and order faults), active-only
 picker and retired-selection race rejection, explicit selection, parent and
