@@ -1,4 +1,5 @@
 /* Kern Studio admin chrome. These tokens intentionally never enter the isolated site canvas. */
+body:has(> #kern-app .kern-studio){margin:0;}
 .kern-studio {
   --kern-ui-paper:#fff;
   --kern-ui-surface:#f6f7f5;
@@ -97,18 +98,18 @@
 .studio-table-region{width:100%;overflow-x:auto}
 .studio-table{border-collapse:collapse;width:100%;min-width:43rem;font-size:.875rem;line-height:1.35;table-layout:auto;text-align:left}
 .studio-table thead{background:#f0f3f0;color:var(--kern-ui-muted)}
-.studio-table th,.studio-table td{padding:.75rem 1rem;border-bottom:1px solid var(--kern-ui-line);vertical-align:middle;text-align:left;overflow-wrap:anywhere}
+.studio-table th,.studio-table td{padding:.35rem 1rem;border-bottom:1px solid var(--kern-ui-line);vertical-align:middle;text-align:left;overflow-wrap:anywhere}
 .studio-table thead th{font-size:.75rem;font-weight:650;white-space:nowrap}
 .studio-table tbody th{font-weight:600;min-width:10rem}
 .studio-table tbody tr:last-child>*{border-bottom:0}
 .studio-table tbody tr:hover{background:#f7f9f7}
 .studio-table tbody tr[data-selected=true]{background:#f0f6f1}
-.studio-table th.studio-select-col,.studio-table td.studio-select-col{width:2.75rem;padding:.5rem;text-align:center}
+.studio-table th.studio-select-col,.studio-table td.studio-select-col{width:2.75rem;padding:.25rem .5rem;text-align:center}
 .studio-table input[type=checkbox],.studio-checkbox{width:1.125rem;height:1.125rem;accent-color:var(--kern-ui-primary);vertical-align:middle}
 .studio-checkbox-target{min-width:36px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
 .studio-table .studio-path{color:var(--kern-ui-muted);font-size:.8125rem;max-width:19rem;overflow-wrap:anywhere}
 .studio-table .studio-date{white-space:nowrap;color:var(--kern-ui-muted);font-size:.8125rem}
-.studio-row-title{color:var(--kern-ui-ink)!important;text-decoration:none;display:inline-block;padding:.45rem 0}
+.studio-row-title{min-height:40px;display:inline-flex!important;align-items:center;color:var(--kern-ui-ink)!important;text-decoration:none;display:inline-block;padding:.45rem 0}
 .studio-sort-button{color:inherit;font:inherit;font-weight:650;background:transparent;border:0;padding:.4rem 0;cursor:pointer;min-height:36px;display:inline-flex;gap:.4rem;align-items:center}
 .studio-sort-button:hover{color:var(--kern-ui-primary)}
 .studio-sort-button svg{width:12px;height:12px}
@@ -172,6 +173,10 @@
 .studio-canvas-column{padding:1rem;min-width:0}
 .studio-canvas-frame{min-width:0;border:1px solid var(--kern-ui-line);border-radius:.5rem;background:var(--kern-ui-paper);overflow:hidden}
 .studio-canvas-frame .kern-editor{min-width:0;max-width:100%}
+.studio-canvas-frame .kern-editor-history{display:flex;gap:.35rem;padding:.5rem .75rem;border-bottom:1px solid var(--kern-ui-line);background:var(--kern-ui-paper)}
+.studio-canvas-frame .kern-editor-history button{font-size:.8125rem;min-height:36px;padding:.3rem .7rem;border:1px solid var(--kern-ui-control-boundary);border-radius:.35rem;background:var(--kern-ui-paper);color:var(--kern-ui-primary);cursor:pointer}
+.studio-canvas-frame .kern-editor-history button:hover:not(:disabled){background:var(--kern-ui-surface)}
+.studio-canvas-frame .kern-editor-history button:disabled{color:var(--kern-ui-muted);border-color:var(--kern-ui-line);background:var(--kern-ui-nav);cursor:not-allowed}
 .studio-inspector{padding:1.125rem 1.25rem;background:var(--kern-ui-paper);border-left:1px solid var(--kern-ui-line);min-width:0}
 .studio-inspector h2{font-size:1.125rem;font-weight:650;line-height:1.625;margin:0 0 .75rem}
 .studio-inspector .kern-content-fields{margin:.5rem 0}

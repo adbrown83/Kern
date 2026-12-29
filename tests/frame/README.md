@@ -37,3 +37,18 @@ actual preview renderer; manual keyboard toolbar/iframe, focus, screen reader,
 contrast and reflow QA. No WCAG compliance claim. Native forms, improved
 media/patterns, deletion/restore and site navigation editing are separate slices.
 The Phase 1 fixture editor route remains supported at /admin/fixture.
+
+
+## Studio Phase 2B1 browser smoke
+
+Run `node tests/frame/studio-ui-mock.mjs` after building the real frontend.
+It uses a loopback-only synthetic same-origin API and 125 fictional page records.
+Verify actual browser search across pages, server-driven paging, exact selected
+revisions across pages, explicit review, unselected draft retention, native
+Gutenberg editing and save, back-link query/focus restoration, and no page-level
+overflow at 390 CSS pixels. Optional FRAME_SCREENSHOTS points to a disposable
+directory outside this checkout; screenshots are not required or committed.
+This shell smoke does not exercise the actual database, publication engine,
+layout source/reset API, context integrity or theme fidelity. Guard's merged
+acceptance owns those checks. Earlier Phase 2A script records the prior shell
+and is intended for the Phase 2A checkpoint rather than this Studio UI.
