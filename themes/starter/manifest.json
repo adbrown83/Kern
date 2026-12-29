@@ -1,0 +1,106 @@
+{
+  "manifest_version": 1,
+  "id": "kern-starter",
+  "version": "0.1.0",
+  "kern_contract_version": 1,
+  "assets": {
+    "theme_json": "theme.json",
+    "stylesheet": "theme.css"
+  },
+  "templates": [
+    {
+      "id": "home",
+      "file": "templates/home.html",
+      "roles": [
+        "home"
+      ],
+      "compatible_types": [
+        "page"
+      ],
+      "admin_editable": true
+    },
+    {
+      "id": "page",
+      "file": "templates/page.html",
+      "roles": [
+        "detail"
+      ],
+      "compatible_types": [
+        "page",
+        "service",
+        "staff"
+      ],
+      "admin_editable": true
+    },
+    {
+      "id": "article",
+      "file": "templates/article.html",
+      "roles": [
+        "detail"
+      ],
+      "compatible_types": [
+        "article"
+      ],
+      "admin_editable": true
+    },
+    {
+      "id": "archive",
+      "file": "templates/archive.html",
+      "roles": [
+        "archive"
+      ],
+      "compatible_types": [
+        "page"
+      ],
+      "admin_editable": true
+    },
+    {
+      "id": "not-found",
+      "file": "templates/404.html",
+      "roles": [
+        "not_found"
+      ],
+      "compatible_types": [
+        "page"
+      ],
+      "admin_editable": true
+    }
+  ],
+  "parts": [
+    {
+      "id": "header",
+      "file": "parts/header.html",
+      "region": "header",
+      "admin_editable": true
+    },
+    {
+      "id": "footer",
+      "file": "parts/footer.html",
+      "region": "footer",
+      "admin_editable": true
+    }
+  ],
+  "role_defaults": {
+    "home": "home",
+    "detail": "page",
+    "archive": "archive",
+    "not_found": "not-found"
+  },
+  "content_type_defaults": {
+    "page": "page",
+    "service": "page",
+    "staff": "page",
+    "article": "article"
+  },
+  "sha256": {
+    "theme.json": "24510d422b531b897a554a4bd0f42c20c6810eadc669311de6aa9762edc9eb4a",
+    "theme.css": "fe55d5953f4a5f528e427115c3b81a65e653c529bd289ad6e0921231a7554f9d",
+    "templates/home.html": "ac6c6d7798018f8e31e29084a929b28cde014566aab3dc0e1b25d73beb17965a",
+    "templates/page.html": "ac6c6d7798018f8e31e29084a929b28cde014566aab3dc0e1b25d73beb17965a",
+    "templates/article.html": "b6fcc42a9322cd05e34b85bd116f42fa71dcbf5e713b8ddd0b22fd1882113c49",
+    "templates/archive.html": "ac6c6d7798018f8e31e29084a929b28cde014566aab3dc0e1b25d73beb17965a",
+    "templates/404.html": "ac6c6d7798018f8e31e29084a929b28cde014566aab3dc0e1b25d73beb17965a",
+    "parts/header.html": "b7db78dfc182f30ecad83a5cbbc6ffcb24c121e2edc7744b9786689b567103cf",
+    "parts/footer.html": "94185fc3d7f1fde5ef5d451072e19610ae56be078cbad64d036b1286a443d53b"
+  }
+}
