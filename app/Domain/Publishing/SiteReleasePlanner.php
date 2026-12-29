@@ -164,7 +164,8 @@ final class SiteReleasePlanner
         }
         ksort($redirects, SORT_STRING);
         if ($hasGallery&&$snapshot['schema_version']!==3) $this->invalid('invalid_block_styles','Gallery requires a frozen v3 snapshot.');
-        $styles=$hasGallery||array_key_exists('block_styles',$snapshot)?BlockStyles::validate($snapshot['block_styles']??[],$bodies):[];
+        if (!$hasGallery&&array_key_exists('block_styles',$snapshot)) $this->invalid('invalid_block_styles','A snapshot without Gallery must omit block styles.');
+        $styles=$hasGallery?BlockStyles::validate($snapshot['block_styles']??[],$bodies):[];
         return ['items' => $items, 'redirects' => $redirects, 'navigation' => $navigation, 'origin' => $origin, 'site_title' => $siteTitle, 'theme' => $snapshot['theme']??null,'media'=>$snapshot['schema_version']===3?MediaAssetPolicy::assertSelected($snapshot['media'],$references):null,'block_styles'=>$styles];
     }
 

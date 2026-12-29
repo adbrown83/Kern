@@ -99,6 +99,8 @@ $bad=$snapshot;$bad['block_styles']['gallery']['path']='/assets/style.css';rejec
 $bad=$snapshot;$bad['block_styles']['gallery']['version']=2;reject(fn()=>$planner->build($bad,$map,$css),'unknown block stylesheet version denied');
 $bad=$snapshot;$bad['items'][0]['body']=textBody('No Gallery');$bad['media']=[];
 reject(fn()=>$planner->build($bad,[],$css),'unreferenced block stylesheet denied');
+$bad['block_styles']=[];
+reject(fn()=>$planner->build($bad,[],$css),'explicit empty block styles denied without Gallery');
 $root=sys_get_temp_dir().'/kern-gallery-release-'.bin2hex(random_bytes(8));$store=new StaticReleaseStore($root,$blocks);
 $a=$store->publishSite('gallery-request-1','gallery-snapshot-1',$snapshot,$map,$bytes,$css);
 check($a['status']==='active'&&hash_file('sha256',$root.'/current'.$cssRecord['path'])===$cssRecord['sha256']&&$store->active()['block_styles']===BlockStyles::metadata($styles),'actual Gallery release activates with exact one selected core stylesheet');
