@@ -15,6 +15,18 @@ import '@wordpress/block-library/build-style/image/style.css';
 import '@wordpress/block-library/build-style/image/editor.css';
 import '@wordpress/block-library/build-style/group/style.css';
 import '@wordpress/block-library/build-style/group/editor.css';
+import '@wordpress/block-library/build-style/list/style.css';
+import '@wordpress/block-library/build-style/buttons/style.css';
+import '@wordpress/block-library/build-style/buttons/editor.css';
+import '@wordpress/block-library/build-style/button/style.css';
+import '@wordpress/block-library/build-style/button/editor.css';
+import '@wordpress/block-library/build-style/columns/style.css';
+import '@wordpress/block-library/build-style/columns/editor.css';
+import '@wordpress/block-library/build-style/quote/style.css';
+import '@wordpress/block-library/build-style/separator/style.css';
+import '@wordpress/block-library/build-style/separator/editor.css';
+import '@wordpress/block-library/build-style/spacer/style.css';
+import '@wordpress/block-library/build-style/spacer/editor.css';
 
 function isPage(value: unknown, id: string): value is PageRecord {
   if (typeof value !== 'object' || value === null) return false;
