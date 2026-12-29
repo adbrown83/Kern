@@ -91,7 +91,10 @@ const para=s=>'<!-- wp:paragraph -->\n<p>'+s+'</p>\n<!-- /wp:paragraph -->';
     if(decorative){await decorativeField.waitFor({timeout:10000});await decorativeField.check();}
     else{await altField.waitFor({timeout:10000});await altField.fill(alt);}
     const im=block.locator('img').first();ck('actual per-use image alt/decorative control updates native canvas',decorative?await decorativeField.isChecked():await im.getAttribute('alt')===alt);
-    ck('no unsupported focal/crop/aspect/resize control presented as ready',await p.getByRole('button',{name:/^Focal point$|^Crop$|^Aspect ratio$|^Resize$/i}).count()===0&&await frame(p).getByRole('button',{name:/^Focal point$|^Crop$|^Aspect ratio$|^Resize$/i}).count()===0&&await p.getByLabel(/^Focal point$|^Aspect ratio$/i).count()===0);
+    // Second Image increment now intentionally exposes finite per-use fit,
+    // geometry and caption. Preserve the first-gate feature boundary where
+    // it still applies: no destructive original edit or arbitrary URL/link.
+    ck('no unsupported destructive source edit or remote URL/link control presented as ready',await p.getByRole('button',{name:/^(Crop|Edit original image|Edit image|Insert from URL|Link)$/i}).count()===0&&await frame(p).getByRole('button',{name:/^(Crop|Edit original image|Edit image|Insert from URL|Link)$/i}).count()===0);
  }
  async function save(s,id,before,asset,decorative,alt){
     const p=s.p,wait=p.waitForResponse(r=>r.url()===admin+C+'/'+id+'/revisions'&&r.request().method()==='POST',{timeout:30000});await p.getByRole('button',{name:'Save draft',exact:true}).click();const r=await wait;assert.equal(r.status(),201);
