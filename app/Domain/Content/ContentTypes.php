@@ -17,8 +17,17 @@ final class ContentTypes
     {
         $result = [];
         foreach (self::FIELDS as $type=>$fields) {
+            $columns=[
+                ['key'=>'title','label'=>'Title','sortable'=>true],
+                ['key'=>'path','label'=>'Path','sortable'=>true],
+                ['key'=>'status','label'=>'Status','sortable'=>false],
+            ];
+            foreach ($fields as $key=>$definition) {
+                $columns[]=['key'=>'fields.'.$key,'label'=>ucfirst(str_replace('_',' ',$key)),'sortable'=>false];
+            }
+            $columns[]=['key'=>'updated_at','label'=>'Updated','sortable'=>true];
             $result[] = ['type'=>$type, 'label'=>ucfirst($type), 'schema_version'=>1, 'fields'=>array_map(
-                fn ($name, $definition) => ['name'=>$name]+$definition, array_keys($fields), $fields)];
+                fn ($name, $definition) => ['name'=>$name]+$definition, array_keys($fields), $fields),'columns'=>$columns];
         }
         return $result;
     }

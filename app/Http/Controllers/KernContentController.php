@@ -29,17 +29,51 @@ final class KernContentController extends Controller
     {
         Gate::authorize('kern.list-content');
         $state=app(SitePublicationService::class)->liveState();
-        $input = $request->validate(['type'=>['sometimes','string','in:'.implode(',',ContentTypes::types())], 'status'=>['sometimes','in:active,archived']]);
+        $input = $request->validate([
+            'type'=>['sometimes','string','in:'.implode(',',ContentTypes::types())],
+            'status'=>['sometimes','in:active,archived'],
+            'publication'=>['sometimes','in:draft,live,changed'],
+            'q'=>['sometimes','nullable','string','max:120'],
+            'sort'=>['sometimes','in:updated_at,title,path'],
+            'direction'=>['sometimes','in:asc,desc'],
+            'page'=>['sometimes','integer','min:1','max:10000'],
+            'per_page'=>['sometimes','integer','min:10','max:100'],
+        ]);
         $query=DB::table('content_items as i')->join('content_revisions as r','i.draft_revision_id','=','r.id')
-            ->select('i.*','r.title','r.path')->orderBy('r.path')->orderBy('i.id');
+            ->select('i.*','r.title','r.path','r.fields');
         if (isset($input['type'])) $query->where('i.type',$input['type']);
         if (isset($input['status'])) $query->where('i.status',$input['status']);
-        $items=$query->limit(1000)->get()->map(fn ($row)=>[
+        if (($input['publication']??null)==='draft') $query->whereNull('i.published_revision_id');
+        if (($input['publication']??null)==='live') $query->whereColumn('i.draft_revision_id','i.published_revision_id');
+        if (($input['publication']??null)==='changed') $query->whereNotNull('i.published_revision_id')->whereColumn('i.draft_revision_id','<>','i.published_revision_id');
+        if (isset($input['q']) && trim($input['q'])!=='') {
+            if (preg_match('/[\x00-\x1F\x7F]/',$input['q'])) throw ValidationException::withMessages(['q'=>'Invalid search text.']);
+            // Treat LIKE wildcard characters literally; query values remain bound.
+            $term='%'.strtr(trim($input['q']),['!'=>'!!','%'=>'!%','_'=>'!_']).'%';
+            $query->where(function ($where) use($term) {
+                $where->whereRaw("r.title ILIKE ? ESCAPE '!'",[$term])
+                    ->orWhereRaw("r.path ILIKE ? ESCAPE '!'",[$term])
+                    ->orWhereRaw("(r.fields->>'summary') ILIKE ? ESCAPE '!'",[$term])
+                    ->orWhereRaw("(r.fields->>'role') ILIKE ? ESCAPE '!'",[$term])
+                    ->orWhereRaw("(r.fields->>'published_on') ILIKE ? ESCAPE '!'",[$term]);
+            });
+        }
+        $sort=['updated_at'=>'i.updated_at','title'=>'r.title','path'=>'r.path'][$input['sort']??'path'];
+        $direction=$input['direction']??'asc';
+        $query->orderBy($sort,$direction)->orderBy('i.id',$direction);
+        $total=(clone $query)->count();
+        // Preserve Phase 2A unpaged entry point for its regression harness.
+        // Studio must always request explicit page/per_page.
+        $paged=isset($input['page'])||isset($input['per_page']);
+        $page=(int)($input['page']??1); $perPage=$paged?(int)($input['per_page']??25):1000;
+        $items=$query->offset(($page-1)*$perPage)->limit($perPage)->get()->map(fn ($row)=>[
             'id'=>$row->id,'type'=>$row->type,'title'=>$row->title,'path'=>$row->path,'locale'=>$row->locale,'status'=>$row->status,
             'draft_revision_id'=>$row->draft_revision_id,'published_revision_id'=>$row->published_revision_id,
-            'updated_at'=>$row->updated_at,'capabilities'=>$this->capabilities($row,$row->path),
+            'updated_at'=>$row->updated_at,'fields'=>json_decode($row->fields),'capabilities'=>$this->capabilities($row,$row->path),
         ])->all();
-        return response()->json(['items'=>$items,'types'=>ContentTypes::descriptors(),'capabilities'=>['can_create'=>Gate::allows('kern.create-content')],'latest_publication'=>$state['latest_publication']]);
+        return response()->json(['items'=>$items,'types'=>ContentTypes::descriptors(),
+            'pagination'=>['page'=>$page,'per_page'=>$perPage,'total'=>$total,'last_page'=>max(1,(int)ceil($total/$perPage))],
+            'capabilities'=>['can_create'=>Gate::allows('kern.create-content')],'latest_publication'=>$state['latest_publication']]);
     }
 
     public function show(string $page): JsonResponse
