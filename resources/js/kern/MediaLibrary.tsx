@@ -106,7 +106,7 @@ function AssetDetails({item,canRetire,onRetire,headingRef,onBack}:{item:MediaIte
     <h3>{item.title}</h3>
     <dl className="media-meta"><dt>Status</dt><dd>{item.retired?'Retired':'Ready'}</dd><dt>Dimensions</dt><dd>{item.width} × {item.height} px</dd>
       <dt>Format</dt><dd>{format(item.mime)}</dd><dt>Added</dt><dd>{date(item.created_at)}</dd>
-      <dt>Renditions</dt><dd>{item.renditions.map(r=>r.width+' px').join(', ')}</dd></dl>
+      <dt>Renditions</dt><dd>{[...item.renditions.map(r=>r.width+' px'),item.width+' px (original)'].join(', ')}</dd></dl>
     <h4>Default alt text</h4><p className="media-alt-value">{item.default_alt||'No default alt text'}</p>
     <p className="studio-status-text">Each image block has its own alt text and crop. This is only the insertion suggestion.</p>
     {item.retired&&<p className="studio-status-text">Unavailable for new selections. Existing uses are unchanged.</p>}

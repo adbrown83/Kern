@@ -30,19 +30,22 @@ export function isMediaItem(value:unknown):value is MediaItem{
   if(!object(value)||!integer(value.id,1)||typeof value.title!=='string'||!value.title.trim()||Array.from(value.title).length>200||
     typeof value.default_alt!=='string'||Array.from(value.default_alt).length>500||!isMime(value.mime)||!validDimensions(value.width,value.height)||
     typeof value.retired!=='boolean'||typeof value.created_at!=='string'||!Number.isFinite(Date.parse(value.created_at))||
-    !Array.isArray(value.renditions)||value.renditions.length<1||value.renditions.length>4)return false;
+    !Array.isArray(value.renditions)||value.renditions.length>3)return false;
   const primary=mediaPath(value.src);
   if(!primary||primary.original!==primary.rendition||primary.extension!==mimeExt[value.mime]||
     (value.original_sha256!==undefined&&value.original_sha256!==primary.original))return false;
+  // The primary is represented by item.src/dimensions, not repeated among
+  // companions. Match the renderer's exact ordered widths and bounded ratio.
+  const widths=[320,768,1280].filter(w=>w<Number(value.width));
+  if(value.renditions.length!==widths.length)return false;
   const seen=new Set<string>();
-  if(!value.renditions.every(r=>{
-    if(!object(r)||typeof r.path!=='string'||seen.has(r.path)||!hash(r.sha256)||!isMime(r.mime)||!validDimensions(r.width,r.height)||
-      Number(r.width)>Number(value.width)||Number(r.height)>Number(value.height))return false;
+  return value.renditions.every((r,index)=>{
+    if(!object(r)||typeof r.path!=='string'||r.path===value.src||seen.has(r.path)||!hash(r.sha256)||r.mime!==value.mime||!validDimensions(r.width,r.height)||
+      r.width!==widths[index]||Math.abs(Number(r.height)-Math.round(Number(value.height)*Number(r.width)/Number(value.width)))>1)return false;
     const path=mediaPath(r.path);
-    if(!path||path.original!==primary.original||path.rendition!==r.sha256||path.extension!==mimeExt[r.mime])return false;
+    if(!path||path.original!==primary.original||path.rendition!==r.sha256||path.extension!==mimeExt[value.mime as MediaMime])return false;
     seen.add(r.path);return true;
-  }))return false;
-  return value.renditions.some(r=>r.path===value.src&&r.sha256===primary.original&&r.width===value.width&&r.height===value.height&&r.mime===value.mime);
+  });
 }
 export class MediaApiError extends Error{
   constructor(public readonly status:number,message:string,public readonly fieldErrors:MediaFieldErrors={},public readonly uncertain=false){super(message);}
