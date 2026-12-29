@@ -1,0 +1,118 @@
+import React,{createContext,useContext,useRef,useState,type ComponentType,type ReactNode} from 'react';
+import {addFilter} from '@wordpress/hooks';
+import apiFetch from '@wordpress/api-fetch';
+import {store as coreStore} from '@wordpress/core-data';
+import {dispatch,useSelect} from '@wordpress/data';
+import {InspectorControls,store as blockEditorStore} from '@wordpress/block-editor';
+import {MediaPickerDialog,captureMediaFocus} from './MediaLibrary';
+import {readMediaItem,uploadMedia,suggestMediaTitle,type MediaItem} from './media';
+import {allowedImageURL,imageAttributeKeys,validImageAlt,isManagedImagePath} from './imageContract';
+
+export const ManagedMediaContext=createContext<{enabled:boolean;notice:(message:string)=>void}>({enabled:false,notice:()=>{}});
+type MediaSelection={id:number;url:string;alt:string;title:string;width:number;height:number;mime:string;type:'image';sizes:{full:{url:string;width:number;height:number}}};
+function selection(item:MediaItem):MediaSelection{
+  return {id:item.id,url:item.src,alt:validImageAlt(item.default_alt,false)?item.default_alt:'',title:item.title,width:item.width,height:item.height,mime:item.mime,type:'image',sizes:{full:{url:item.src,width:item.width,height:item.height}}};
+}
+function attachment(item:MediaItem){
+  // Read-only native attachment shape, not a WordPress post/User/REST bridge.
+  return {id:item.id,slug:String(item.id),title:{rendered:item.title},alt_text:item.default_alt,source_url:item.src,mime_type:item.mime,media_type:'image',
+    media_details:{width:item.width,height:item.height,sizes:{full:{source_url:item.src,width:item.width,height:item.height}}}};
+}
+type UploadRequest={filesList:ArrayLike<File>;multiple?:boolean;allowedTypes?:string[];onFileChange:(media:Record<string,unknown>[])=>void;onError:(message:string)=>void};
+export function managedMediaUpload(request:UploadRequest){
+  if(request.filesList.length!==1||request.multiple){request.onError('Choose one PNG, JPEG or WebP image.');return;}
+  const file=request.filesList[0];
+  if(!file||!['image/png','image/jpeg','image/webp'].includes(file.type)){request.onError('Choose a PNG, JPEG or WebP image.');return;}
+  const input=typeof file.name==='string'?file:new File([file],'image.'+(file.type==='image/jpeg'?'jpg':file.type.split('/')[1]),{type:file.type});
+  uploadMedia({file:input,title:suggestMediaTitle(input.name),default_alt:''}).then(({item})=>{
+    if(item.retired)throw new Error('That image has been retired. Choose another image.');
+    request.onFileChange([selection(item)]);
+  }).catch(err=>request.onError(err instanceof Error?err.message:'Image upload could not be confirmed.'));
+}
+type PickerProps={allowedTypes?:string[];multiple?:boolean|string;gallery?:boolean;value?:number|number[];onSelect:(item:MediaSelection)=>void;onClose?:()=>void;render:(args:{open:()=>void})=>ReactNode};
+function KernMediaUpload(props:PickerProps){
+  const {enabled}=useContext(ManagedMediaContext);
+  const [open,setOpen]=useState(false);
+  const focus=useRef<HTMLElement|null>(null),chosen=useRef<MediaItem|null>(null);
+  if(!enabled||props.multiple||props.gallery||props.allowedTypes?.some(t=>t!=='image'&&!t.startsWith('image/')))return null;
+  const close=()=>{
+    const item=chosen.current;chosen.current=null;setOpen(false);props.onClose?.();
+    if(item&&!item.retired)props.onSelect(selection(item));
+  };
+  return <>{props.render({open:()=>{focus.current=captureMediaFocus();chosen.current=null;setOpen(true)}})}
+    {open&&<MediaPickerDialog value={typeof props.value==='number'?props.value:null} onSelect={item=>{chosen.current=item;}} onClose={close} restoreFocusTo={focus.current}/>}</>;
+}
+// Public filter types are erased by Gutenberg withFilters; preserve native
+// picker/upload/replace props while removing unsupported URL entry controls.
+function noRemoteURL(Original:ComponentType<Record<string,unknown>>){
+  return function KernManagedMediaOnly(props:Record<string,unknown>){return <Original {...props} onSelectURL={undefined}/>};
+}
+function managedPlaceholder(Original:ComponentType<Record<string,unknown>>){
+  // Stock MediaPlaceholder still renders its DropZone when media buttons
+  // are disabled for an existing image. Keep empty-block upload/drop and
+  // explicit Replace, but omit that extra editor-only figure child.
+  return function KernManagedPlaceholder(props:Record<string,unknown>){
+    return <Original {...props} onSelectURL={undefined} disableDropZone={!!props.disableMediaButtons||!!props.disableDropZone}/>;
+  };
+}
+type EditProps={attributes:Record<string,unknown>;setAttributes:(attrs:Record<string,unknown>)=>void;name?:string;[key:string]:unknown};
+function guardedImageEdit(Original:ComponentType<EditProps>){
+  return function KernGuardedStockImage(props:EditProps){
+    const media=useContext(ManagedMediaContext);
+    const attrs=props.attributes??{};
+    const validUrl=allowedImageURL(attrs.url,media.enabled);
+    const safeSet=(patch:Record<string,unknown>)=>{
+      if(!allowedImageURL(patch.url,media.enabled)||(patch.caption!==undefined&&patch.caption!==null&&patch.caption!=='')||(patch.linkDestination!==undefined&&patch.linkDestination!=='none')||(patch.sizeSlug!==undefined&&patch.sizeSlug!=='full')||Object.entries(patch).some(([k,v])=>v!==undefined&&v!==null&&!imageAttributeKeys.has(k)&&v!==false)){
+        media.notice('This image control is not enabled. Choose an approved image from the media library.');return;
+      }
+      if(Object.hasOwn(patch,'id')&&patch.id===undefined&&isManagedImagePath(attrs.url)&&!Object.hasOwn(patch,'url')){
+        media.notice('Image lookup is unavailable. The original attachment reference is unchanged.');return;
+      }
+      props.setAttributes(patch);
+    };
+    return <Original {...props} context={{...(props.context as Record<string,unknown>|undefined),allowResize:false,imageCrop:false}} attributes={validUrl?attrs:{...attrs,url:undefined,id:undefined}} setAttributes={safeSet}/>;
+  };
+}
+let installed=false;
+export function installManagedImageAdapters(){
+  if(installed)return;installed=true;
+  addFilter('editor.MediaUpload','kern/managed-media',()=>KernMediaUpload);
+  addFilter('editor.MediaPlaceholder','kern/managed-media-url-disabled',managedPlaceholder);
+  addFilter('editor.MediaReplaceFlow','kern/managed-media-url-disabled',noRemoteURL);
+  addFilter('editor.BlockEdit','kern/managed-image-guard',(Original:ComponentType<EditProps>)=>{
+    const Guarded=guardedImageEdit(Original);
+    return function KernConditionalImageEdit(props:EditProps){return props.name==='core/image'?<Guarded {...props}/>:<Original {...props}/>};
+  });
+  dispatch(coreStore).addEntities([{name:'attachment',kind:'postType',label:'Kern image',baseURL:'/kern-attachment-read',key:'id',supportsPagination:false}]);
+  apiFetch.use(async options=>{
+    const raw=options.path??options.url??'';
+    const path=new URL(raw,window.location.origin);
+    const match=path.pathname.match(/^\/kern-attachment-read\/([1-9][0-9]{0,15})$/);
+    if(!match||path.origin!==window.location.origin||(options.method&&options.method!=='GET')||
+      [...path.searchParams].some(([k,v])=>!((k==='context'&&v==='view')||(k==='_locale'&&v==='user')))){
+      throw Object.assign(new Error('This WordPress data request is not supported by Kern.'),{status:403});
+    }
+    const id=Number(match[1]);if(!Number.isSafeInteger(id))throw new Error('Invalid attachment id.');
+    try{
+      const item=await readMediaItem(id,options.signal??undefined),record=attachment(item);
+      return options.parse===false?new Response(JSON.stringify(record),{status:200,headers:{'Content-Type':'application/json','Allow':'GET'}}):record;
+    }catch{
+      // A stock 404 would erase the ID. Retain canonical source even on
+      // authorization, missing attachment or transient API failure.
+      throw Object.assign(new Error('Attachment could not be verified. Existing source was preserved.'),{status:503});
+    }
+  });
+}
+export function ManagedImageContentControls(){
+  const {enabled}=useContext(ManagedMediaContext);
+  const image=useSelect(select=>{
+    const store=select(blockEditorStore),id=store.getSelectedBlockClientId();
+    return !!id&&store.getBlockName(id)==='core/image';
+  },[]);
+  if(!enabled||!image)return null;
+  return <section className="kern-native-image-content-controls" aria-label="Image content settings">
+    <style>{`body:has(.kern-native-image-content-controls) [aria-label="Align block"],body:has(.kern-native-image-content-controls) [aria-label="Link"],body:has(.kern-native-image-content-controls) [aria-label="Add caption"],body:has(.kern-native-image-content-controls) [aria-label="Remove caption"]{display:none!important}`}</style>
+    <p>Image settings · describe this specific use or explicitly mark it decorative.</p>
+    <InspectorControls.Slot group="content"/>
+  </section>;
+}

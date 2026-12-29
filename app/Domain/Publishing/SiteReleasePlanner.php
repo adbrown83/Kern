@@ -18,9 +18,11 @@ final class SiteReleasePlanner
      */
     public function validate(array $snapshot): array
     {
-        $this->onlyKeys($snapshot, ['schema_version', 'origin', 'site_title', 'items', 'navigation', 'redirects','theme'], 'invalid_snapshot');
-        if (!in_array($snapshot['schema_version'] ?? null,[1,2],true)
-            || (($snapshot['schema_version']===2)!==isset($snapshot['theme']))
+        $this->onlyKeys($snapshot, ['schema_version', 'origin', 'site_title', 'items', 'navigation', 'redirects','theme','media'], 'invalid_snapshot');
+        if (!in_array($snapshot['schema_version'] ?? null,[1,2,3],true)
+            || (($snapshot['schema_version']>=2)!==isset($snapshot['theme']))
+            || (($snapshot['schema_version']===3)!==isset($snapshot['media']))
+            || (isset($snapshot['media'])&&!is_array($snapshot['media']))
             || (isset($snapshot['theme'])&&!is_array($snapshot['theme'])) || !is_string($snapshot['origin'] ?? null)
             || !is_string($snapshot['site_title'] ?? null)
             || !is_array($snapshot['items'] ?? null) || !array_is_list($snapshot['items'])
@@ -37,6 +39,7 @@ final class SiteReleasePlanner
         $items = [];
         $seenIds = [];
         $seenRevisions = [];
+        $references=[];
         $totalBytes = 0;
         foreach ($snapshot['items'] as $item) {
             if (!is_array($item)) {
@@ -55,7 +58,7 @@ final class SiteReleasePlanner
             }
             if ($theme!==null) $item['fields']=ThemePackage::validateFields($theme,$item['type'],$item['fields']);
             if (isset($item['template_id'])) {
-                if ($snapshot['schema_version']!==2) $this->invalid('invalid_snapshot','Template binding requires an approved theme.');
+                if ($snapshot['schema_version']<2) $this->invalid('invalid_snapshot','Template binding requires an approved theme.');
                 ThemePackage::id($item['template_id']);
             }
             $id = SiteRoutePolicy::identifier($item['id']);
@@ -99,6 +102,7 @@ final class SiteReleasePlanner
             if ($path === '/404' && (isset($seo['canonical_path']) || ($seo['noindex'] ?? true) === false)) {
                 $this->invalid('invalid_fallback', 'The reserved fallback cannot specify a canonical or be indexed.');
             }
+            if ($snapshot['schema_version']===3) $references=array_merge($references,$this->renderer->mediaReferences($item['body']));
             $item['seo'] = [
                 'title' => $seo['title'] ?? $item['title'],
                 'description' => $seo['description'] ?? null,
@@ -156,7 +160,7 @@ final class SiteReleasePlanner
             $redirects[$source] = ['status' => 301, 'location' => $destination];
         }
         ksort($redirects, SORT_STRING);
-        return ['items' => $items, 'redirects' => $redirects, 'navigation' => $navigation, 'origin' => $origin, 'site_title' => $siteTitle, 'theme' => $snapshot['theme']??null];
+        return ['items' => $items, 'redirects' => $redirects, 'navigation' => $navigation, 'origin' => $origin, 'site_title' => $siteTitle, 'theme' => $snapshot['theme']??null,'media'=>$snapshot['schema_version']===3?MediaAssetPolicy::assertSelected($snapshot['media'],$references):null];
     }
 
     /**
@@ -166,6 +170,7 @@ final class SiteReleasePlanner
     public function preview(array $snapshot, string $path, array $media, string $trustedThemeCss): string
     {
         $plan = $this->validate($snapshot);
+        $media=$this->resolveMedia($plan,$media);
         SiteRoutePolicy::path($path, true);
         if (!isset($plan['items'][$path])) {
             $this->invalid('unknown_route', 'Preview route is not in the approved snapshot.');
@@ -179,6 +184,7 @@ final class SiteReleasePlanner
     public function build(array $snapshot, array $media, string $trustedThemeCss): array
     {
         $plan = $this->validate($snapshot);
+        $media=$this->resolveMedia($plan,$media);
         $themeMeta = [];
         if ($plan['theme'] !== null) {
             $layout = new ThemeRenderer($this->renderer);
@@ -231,7 +237,20 @@ final class SiteReleasePlanner
             'items' => $itemMap, 'routes' => $routes, 'redirects' => $plan['redirects'],
             'fallback' => ['path' => '/404', 'status' => 404, 'artifact' => '404.html'],
             'artifacts' => $artifacts,
-        ] + $themeMeta;
+        ] + $themeMeta + ($plan['media']===null?[]:['media'=>$plan['media'],'snapshot_schema_version'=>3]);
+    }
+
+    private function resolveMedia(array $plan,array $supplied): array
+    {
+        if ($plan['media']!==null) {
+            $supplied=MediaAssetPolicy::normalize($supplied);
+            if ($supplied!==$plan['media']) $this->invalid('invalid_assets','Supplied media records differ from frozen selected snapshot.');
+            return $plan['media'];
+        }
+        foreach ($supplied as $path=>$record) {
+            if (is_string($path)&&str_starts_with($path,'/media/')) $this->invalid('invalid_assets','Registered media requires a v3 frozen snapshot.');
+        }
+        return $supplied;
     }
 
     private function render(array $plan, string $path, array $media, string $trustedThemeCss): string

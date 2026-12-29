@@ -55,6 +55,37 @@ final class BlockRenderer
     }
 
     /**
+     * Resolve syntactic references from the same strict parser/markup grammar.
+     * Probe records permit structural validation only; never imply registry
+     * approval or byte authorization. The final render uses real selected records.
+     * @return list<array{path:string,id:int|null}>
+     */
+    public function mediaReferences(string $canonicalBody): array
+    {
+        if (!class_exists(\WP_Block_Parser::class,false)) throw new \LogicException('Pinned Gutenberg PHP parser must be loaded explicitly.');
+        $this->assertDocument($canonicalBody);
+        $blocks=(new \WP_Block_Parser())->parse($canonicalBody);
+        $refs=[];$probe=[];
+        $walk=function(array $documents) use (&$walk,&$refs,&$probe): void {
+            foreach ($documents as $block) {
+                if (($block['blockName']??null)==='core/image') {
+                    $r=$this->imageMarkup($block['attrs'],$block['innerHTML']);
+                    $path=$r['path'];$id=$r['id'];
+                    if (isset($refs[$path])&&$refs[$path]['id']!==$id) $this->invalid('invalid_media_id','Conflicting image IDs in document.');
+                    $refs[$path]=['path'=>$path,'id'=>$id];
+                    $record=['width'=>1,'height'=>1,'id'=>$id];
+                    if (str_starts_with($path,'/media/')) $record+=MediaAssetPolicy::pathInfo($path);
+                    $probe[$path]=$record;
+                }
+                $walk($block['innerBlocks']??[]);
+            }
+        };
+        $walk($blocks);
+        $this->render($canonicalBody,$probe); // same stock/nesting/rich-text validator
+        return array_values($refs);
+    }
+
+    /**
      * Trusted document shell for authorized preview and static publication.
      * CSS href is derived from server-controlled stylesheet bytes, never a URL
      * or CSS provided by an editor. Same inputs produce byte-identical HTML.
@@ -471,9 +502,11 @@ final class BlockRenderer
         return $out.$this->escape($this->decode(substr($html, $position)));
     }
 
-    private function renderImage(array $attrs, string $html, array $media): string
+    private function imageMarkup(array $attrs, string $html): array
     {
-        $this->onlyKeys($attrs, ['sizeSlug', 'linkDestination', 'id']);
+        $this->onlyKeys($attrs, ['sizeSlug', 'linkDestination', 'id','isDecorative']);
+        if (array_key_exists('isDecorative',$attrs)&&$attrs['isDecorative']!==true) $this->invalid('invalid_attributes','Decorative marker must be explicitly true when present.');
+        $decorative=($attrs['isDecorative']??false)===true;
         if (array_key_exists('sizeSlug', $attrs) && $attrs['sizeSlug'] !== 'full') {
             $this->invalid('invalid_attributes', 'Only the approved full image variant is supported.');
         }
@@ -490,7 +523,7 @@ final class BlockRenderer
         $figure = $this->readAttributes($m[1]);
         $img = $this->readAttributes($m[2]);
         $this->onlyKeys($figure, ['class']);
-        $this->onlyKeys($img, ['src', 'alt', 'class']);
+        $this->onlyKeys($img, ['src', 'alt', 'class','role']);
         $expectedClass = isset($attrs['sizeSlug']) ? 'wp-block-image size-full' : 'wp-block-image';
         if (($figure['class'] ?? null) !== $expectedClass) {
             $this->invalid('invalid_markup', 'Unexpected image class.');
@@ -503,21 +536,55 @@ final class BlockRenderer
         // only an immutable synthetic file. No query, fragment, encoded path,
         // network URL, data URI, traversal, slash ambiguity or credentials.
         if (!preg_match('~\A/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.png\z~D', $src)
-            || !isset($media[$src]) || !is_array($media[$src])) {
+            && !(str_starts_with($src,'/media/')&&MediaAssetPolicy::isRegistered($src))) {
             $this->invalid('unsafe_media_url', 'Image source is not an approved local media asset.');
         }
         if (preg_match('/[\x00-\x1F\x7F]/', $img['alt']) || strlen($img['alt']) > 500) {
             $this->invalid('invalid_alt_text', 'Invalid contextual alt text.');
         }
+        if ($decorative) {
+            if ($img['alt']!==''||($img['role']??null)!=='none') $this->invalid('invalid_alt_text','Decorative images require empty alt and role none.');
+        } else {
+            if (array_key_exists('role',$img)) $this->invalid('invalid_markup','Unexpected image role.');
+            if (str_starts_with($src,'/media/')&&preg_match('/[^\s\p{Z}\p{Cf}]/u',$img['alt'])!==1) $this->invalid('invalid_alt_text','Supply meaningful contextual alt or explicitly mark the image decorative.');
+        }
         $id = $attrs['id'] ?? null;
-        if ($id !== null && ($media[$src]['id'] ?? null) !== $id) {
-            $this->invalid('invalid_media_id', 'Image ID does not match the approved media asset.');
+        if (str_starts_with($src,'/media/') && (!MediaAssetPolicy::isRegistered($src)||$id===null)) {
+            $this->invalid('invalid_media_id','Registered media requires its content-hashed path and numeric ID.');
         }
         if (array_key_exists('class', $img) && ($id === null || $img['class'] !== 'wp-image-'.$id)) {
             $this->invalid('invalid_markup', 'Unexpected image-specific class.');
         }
         if ($id !== null && ($img['class'] ?? null) !== 'wp-image-'.$id) {
             $this->invalid('invalid_markup', 'Image-specific class must match the ID.');
+        }
+        return ['path'=>$src,'id'=>$id,'alt'=>$img['alt'],'class'=>$expectedClass,'decorative'=>$decorative];
+    }
+
+    private function renderImage(array $attrs,string $html,array $media): string
+    {
+        $parsed=$this->imageMarkup($attrs,$html);
+        $src=$parsed['path'];$id=$parsed['id'];
+        if (!isset($media[$src])||!is_array($media[$src])) $this->invalid('unsafe_media_url','Image source is not an approved local media asset.');
+        if ($id!==null&&($media[$src]['id']??null)!==$id) $this->invalid('invalid_media_id','Image ID does not match approved asset.');
+        $srcset='';
+        if (str_starts_with($src,'/media/') && MediaAssetPolicy::isRegistered($src)) {
+            $record=MediaAssetPolicy::registeredRecord($src,$media[$src]);
+            if ($record['sha256']!==$record['original_sha256']) $this->invalid('invalid_assets','Image body must reference its normalized original.');
+            $sources=[];
+            foreach ($record['renditions']??[] as $row) {
+                $companion=$media[$row['path']]??null;
+                if (!is_array($companion)) $this->invalid('invalid_assets','Approved rendition missing.');
+                $expected=$row;unset($expected['path']);$expected['id']=$id;$expected['original_sha256']=$record['original_sha256'];
+                ksort($companion);ksort($expected);
+                if ($companion!==$expected) $this->invalid('invalid_assets','Approved rendition does not match frozen descriptor.');
+                $sources[]=$row['path'].' '.$row['width'].'w';
+            }
+            if ($sources!==[]) {
+                $sources[]=$src.' '.$record['width'].'w';
+                // A conservative viewport hint; per-layout slot tuning is future work.
+                $srcset=' srcset="'.$this->escape(implode(', ',$sources)).'" sizes="(max-width: 1280px) 100vw, 1280px"';
+            }
         }
         $dimensions = '';
         foreach (['width', 'height'] as $dimension) {
@@ -529,8 +596,8 @@ final class BlockRenderer
                 $dimensions .= ' '.$dimension.'="'.$value.'"';
             }
         }
-        return '<figure class="'.$expectedClass.'"><img src="'.$this->escape($src).'" alt="'.$this->escape($img['alt']).'"'
-            .($id === null ? '' : ' class="wp-image-'.$id.'"').$dimensions."></figure>\n";
+        return '<figure class="'.$parsed['class'].'"><img src="'.$this->escape($src).'" alt="'.$this->escape($parsed['alt']).'"'
+            .($id === null ? '' : ' class="wp-image-'.$id.'"').($parsed['decorative']?' role="none"':'').$dimensions.$srcset."></figure>\n";
     }
 
     /** Parse only the already strictly matched stock double-quoted attributes. */

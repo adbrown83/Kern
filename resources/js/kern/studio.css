@@ -28,6 +28,7 @@ body:has(> #kern-app .kern-studio){margin:0;}
   outline:2px solid var(--kern-ui-focus);outline-offset:3px;
 }
 .kern-studio :where(button,a,input,select,textarea,summary){font:inherit}
+.kern-studio .studio-skip:focus{position:fixed;top:.75rem;left:.75rem;z-index:1000;width:auto;height:auto;margin:0;clip:auto;overflow:visible;border:2px solid var(--kern-ui-focus);border-radius:.35rem}
 .kern-studio a{color:var(--kern-ui-primary)}
 .kern-studio a:hover{text-decoration-thickness:2px}
 .studio-nav-pane{
@@ -59,7 +60,7 @@ body:has(> #kern-app .kern-studio){margin:0;}
 }
 .studio-breadcrumb{font-size:.875rem;margin:0;color:var(--kern-ui-muted);display:flex;flex-wrap:wrap;align-items:center;gap:.65rem}
 .studio-breadcrumb strong{color:var(--kern-ui-ink);font-weight:650;overflow-wrap:anywhere}
-.studio-main{min-width:0;outline:none}
+.studio-main{min-width:0;outline:none;scroll-margin-top:4.5rem}
 .studio-main-directory{padding:2rem clamp(1rem,3vw,2.5rem);max-width:100%}
 .studio-main-editor{padding:0;max-width:100%}
 .studio-heading-row{display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;flex-wrap:wrap;margin-bottom:1.5rem}
@@ -146,7 +147,7 @@ body:has(> #kern-app .kern-studio){margin:0;}
 .studio-status-text{font-size:.875rem;color:var(--kern-ui-muted);margin:0}
 .studio-error-text{color:var(--kern-ui-danger);font-size:.875rem}
 @media(max-width:1050px){.kern-studio{--kern-ui-nav-width:12rem}.studio-main-directory{padding:1.5rem 1rem}.studio-topbar{padding:.75rem 1rem}}
-@media(max-width:768px){.kern-studio{display:block}.studio-nav-pane{position:static;min-height:0;border-right:0;border-bottom:1px solid var(--kern-ui-line);padding:.65rem .85rem}
+@media(max-width:768px){.studio-main{scroll-margin-top:0}.kern-studio{display:block}.studio-nav-pane{position:static;min-height:0;border-right:0;border-bottom:1px solid var(--kern-ui-line);padding:.65rem .85rem}
   .studio-wordmark{font-size:1.5rem}.studio-mobile-nav{display:inline-flex!important}.studio-nav-pane:not(.studio-nav-open) #studio-nav-items{display:none}
   .studio-site-label{margin:1rem .5rem}.studio-nav-links{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
   .studio-topbar{position:static}.studio-main-directory{padding:1.25rem .85rem}.studio-form-controls{gap:.75rem}.studio-columns-panel{right:auto;left:0}}

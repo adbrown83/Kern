@@ -13,7 +13,7 @@ final class PressDocumentValidator implements DocumentValidator
         // The same renderer validates saved markup and renders preview/publication.
         // Missing configuration or runtime is a failing dependency, never acceptance.
         try {
-            app(BlockRenderer::class)->render($body, config('kern.fixture_media'));
+            app(BlockRenderer::class)->render($body, app(\App\Domain\Media\MediaRepository::class)->mapForBodies([$body]));
         } catch (RenderValidationException $e) {
             throw ValidationException::withMessages(['body' => $e->getMessage()]);
         }

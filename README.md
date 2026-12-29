@@ -1,6 +1,10 @@
 # Kern
 Laravel Gutenberg CMS
 
+## Phase 2B2a managed raster library: first bounded increment
+
+Normal content authoring now has a real installation-local PNG/JPEG/WebP media library and native Gutenberg Image insertion, upload, replacement, contextual alt or explicit decorative state. Selected immutable raster originals and responsive renditions are frozen with the site snapshot; unselected private assets are excluded from the separate static origin. Actual integrated acceptance passed 51 browser and 352 HTTP checks, 23 native PHP/PostgreSQL tests (542 assertions), and 51 pure media-renderer checks. The B1 theme browser regression also passed 55 checks, including matching responsive editing/public layouts. This is **the first bounded media increment**, not the entire Image block or Phase 2B2. Caption, per-use crop/focal/aspect/resize, shared layout media and the remaining reusable content features are separate gates. See [media contract](docs/architecture/media-library-contract.md) and [evidence and limitations](docs/architecture/phase2b2a-evidence.md).
+
 ## Phase 2B1 local development snapshot
 
 Normal starter installation includes only **Page and Article** content types and exactly five starter templates (Home, Page, Article, Archive, 404), plus header/footer shared parts. Developers can register optional custom types and compatible layouts in a reviewed new theme source version. No fictional business, accounts, pages or demo media are installed by default. Service and Staff examples exist only in the explicit disposable demo. See [default and developer registry contract](docs/architecture/content-registry.md).
