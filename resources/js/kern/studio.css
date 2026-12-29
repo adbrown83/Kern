@@ -325,3 +325,18 @@ body:has(> #kern-app .kern-studio){margin:0;}
   min-width:0;min-height:76px;padding-inline:.25rem
 }
 .kern-docked-editor-tools .block-editor-block-types-list__item-icon{padding-inline:.75rem}
+
+/* Site-local account directory, not a second Studio shell. */
+.users-search{margin-bottom:1rem}
+.users-table th,.users-table td{padding:.8rem 1rem}
+.users-table td:nth-child(2){max-width:20rem}
+.users-form .studio-input,.users-form .studio-select{display:block;width:100%}
+.users-form .studio-field-label:not(:first-child){margin-top:.85rem}
+.users-form .studio-status-text,.users-role-help p{margin:.4rem 0}
+.users-role-help{font-size:.8125rem;color:var(--kern-ui-muted)}
+.users-role-help dl{margin:.5rem 0}
+.users-role-help dt{font-weight:650}
+.users-role-help dd{margin:0 0 .35rem}
+.users-dialog{max-height:calc(100dvh - 1.25rem);overflow:auto}
+.users-dialog .studio-dialog-actions{align-items:center}
+@media(max-width:390px){.users-dialog{max-width:calc(100vw - 1rem)}.users-dialog .studio-dialog-body,.users-dialog header,.users-dialog .studio-dialog-actions{padding:.9rem}}
