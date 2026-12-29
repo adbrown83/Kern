@@ -2,8 +2,8 @@ import React,{useEffect,useId,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import type {ContentTypeDescriptor} from './content';
 import {ReviewDialog,StudioIcon,StudioShell} from './StudioShell';
-import {defaultMediaQuery,MEDIA_ACCEPT,MediaApiError,readMedia,readMediaItem,retireMedia,suggestMediaTitle,uploadMedia,validateMediaUpload} from './media';
-import type {MediaDirectory,MediaFieldErrors,MediaItem,MediaQuery,MediaStatus,MediaUploadProgress,MediaUploadResult} from './media';
+import {defaultMediaQuery,MEDIA_ACCEPT,MediaApiError,readMedia,readMediaItem,retireMedia,suggestMediaTitle,uploadMedia,validateMediaUpload,mediaByteLimitLabel} from './media';
+import type {MediaDirectory,MediaFieldErrors,MediaItem,MediaLimits,MediaQuery,MediaStatus,MediaUploadProgress,MediaUploadResult} from './media';
 import './media.css';
 
 const format=(mime:MediaItem['mime'])=>mime==='image/jpeg'?'JPEG':mime==='image/png'?'PNG':'WebP';
@@ -37,9 +37,11 @@ function useMediaDirectory(picker:boolean){
   return {query,setQuery,result,loading,error,load};
 }
 
-function ImageUpload({onUploaded,onBusy,onRefresh,onCancel}:{onUploaded:(result:MediaUploadResult)=>void;onBusy:(busy:boolean)=>void;onRefresh:()=>Promise<boolean>;onCancel:()=>void}){
+function ImageUpload({limits,onUploaded,onBusy,onRefresh,onCancel}:{limits:MediaLimits;onUploaded:(result:MediaUploadResult)=>void;onBusy:(busy:boolean)=>void;onRefresh:()=>Promise<boolean>;onCancel:()=>void}){
   const prefix=useId();
   const [file,setFile]=useState<File|null>(null),[title,setTitle]=useState(''),[alt,setAlt]=useState(''),[edited,setEdited]=useState(false);
+  const [currentLimits,setCurrentLimits]=useState(limits);
+  useEffect(()=>setCurrentLimits(limits),[limits]);
   const [progress,setProgress]=useState<MediaUploadProgress|null>(null),[fieldErrors,setFieldErrors]=useState<MediaFieldErrors>({});
   const [error,setError]=useState(''),[uncertain,setUncertain]=useState(false),[checking,setChecking]=useState(false);
   const input=useRef<HTMLInputElement>(null),operation=useRef<AbortController|null>(null),mounted=useRef(true);
@@ -50,11 +52,11 @@ function ImageUpload({onUploaded,onBusy,onRefresh,onCancel}:{onUploaded:(result:
   async function submit(e:React.FormEvent){
     e.preventDefault();if(operation.current||uncertain||checking)return;
     if(!file){setFieldErrors({file:'Choose a PNG, JPEG or WebP image.'});input.current?.focus();return;}
-    const data={file,title,default_alt:alt},invalid=validateMediaUpload(data);
+    const data={file,title,default_alt:alt},invalid=validateMediaUpload(data,currentLimits);
     setFieldErrors(invalid);if(Object.keys(invalid).length)return;
-    const ctrl=new AbortController();operation.current=ctrl;setProgress({phase:'uploading',loaded:0});onBusy(true);setError('');
+    const ctrl=new AbortController();operation.current=ctrl;setProgress({phase:'checking'});onBusy(true);setError('');
     try{
-      const result=await uploadMedia(data,ctrl.signal,value=>{if(mounted.current)setProgress(value);});
+      const result=await uploadMedia(data,ctrl.signal,value=>{if(mounted.current)setProgress(value);},value=>{if(mounted.current)setCurrentLimits(value);});
       if(mounted.current){setFile(null);setTitle('');setAlt('');setEdited(false);if(input.current)input.current.value='';onUploaded(result);}
     }catch(e){
       if(!mounted.current)return;
@@ -67,7 +69,7 @@ function ImageUpload({onUploaded,onBusy,onRefresh,onCancel}:{onUploaded:(result:
   const common=(name:'file'|'title'|'default_alt')=>({'aria-invalid':!!fieldErrors[name],'aria-describedby':fieldErrors[name]?prefix+'-'+name+'-error':undefined});
   return <form className="media-upload-form" onSubmit={submit} aria-label="Upload image">
     <div className="media-upload-heading"><h2>Upload an image</h2><button type="button" className="studio-button studio-secondary" disabled={busy||checking||uncertain} onClick={onCancel}>Close upload</button></div>
-    <p className="studio-status-text">PNG, JPEG or WebP, up to 8 MiB and 4096 × 4096 pixels. Animated files are not supported.</p>
+    <p className="studio-status-text">PNG, JPEG or WebP, up to {mediaByteLimitLabel(currentLimits.max_upload_bytes)}. Maximum {currentLimits.max_dimension.toLocaleString()} px per side and {currentLimits.max_pixels.toLocaleString()} total pixels. Animated files are not supported.</p>
     <label className="studio-field-label" htmlFor={prefix+'-file'}>Image file</label>
     <input ref={input} id={prefix+'-file'} name="file" type="file" accept={MEDIA_ACCEPT} disabled={busy||checking} onChange={e=>choose(e.currentTarget.files?.[0]??null)} {...common('file')}/>
     {fieldErrors.file&&<p id={prefix+'-file-error'} className="studio-error-text">{fieldErrors.file}</p>}
@@ -79,7 +81,7 @@ function ImageUpload({onUploaded,onBusy,onRefresh,onCancel}:{onUploaded:(result:
     <p id={prefix+'-hint'} className="studio-status-text">A suggestion for new image uses. Existing blocks keep their own alt text.</p>
     {fieldErrors.default_alt&&<p id={prefix+'-default_alt-error'} className="studio-error-text">{fieldErrors.default_alt}</p>}
     {progress&&<div className="media-upload-progress" role="status">
-      {progress.phase==='processing'?<><progress aria-label="Processing and validating image"/> <span>Upload sent; awaiting server validation and renditions…</span></>:
+      {progress.phase==='checking'?<><progress aria-label="Checking image upload limits"/> <span>Checking current upload limits…</span></>:progress.phase==='processing'?<><progress aria-label="Processing and validating image"/> <span>Upload sent; awaiting server validation and renditions…</span></>:
         <><progress aria-label="Uploading image" {...(progress.total?{max:progress.total,value:progress.loaded}:{})}/> <span>{progress.total?'Uploading '+Math.min(100,Math.round(progress.loaded/progress.total*100))+'%…':'Uploading image…'}</span></>}
     </div>}
     {error&&<p className="studio-error-text" role="alert">{error}</p>}
@@ -190,7 +192,7 @@ function MediaBrowser({picker=false,value,onSelect,onCancel,onBusyChange}:Browse
       </div>
       {canUpload&&!uploadOpen&&<button ref={uploadToggle} type="button" className="kern-admin-primary media-primary" disabled={busy} onClick={()=>setUploadOpen(true)}>Upload image</button>}
     </div>
-    {uploadOpen&&canUpload&&<ImageUpload onUploaded={uploaded} onBusy={setUploadBusy} onRefresh={()=>load()} onCancel={()=>{setUploadOpen(false);requestAnimationFrame(()=>uploadToggle.current?.focus());}}/>}
+    {uploadOpen&&canUpload&&result&&<ImageUpload limits={result.limits} onUploaded={uploaded} onBusy={setUploadBusy} onRefresh={()=>load()} onCancel={()=>{setUploadOpen(false);requestAnimationFrame(()=>uploadToggle.current?.focus());}}/>}
     {notice&&<p role="status" className="media-notice">{notice}</p>}
     {problem&&<p role="alert" className="studio-error-text">{problem}</p>}
     <div className={'media-workspace'+(selected?' with-details':'')}>

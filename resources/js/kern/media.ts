@@ -7,19 +7,30 @@ export type MediaItem={id:number;title:string;default_alt:string;mime:MediaMime;
 export type MediaCapabilities={can_upload:boolean;can_retire:boolean};
 export type MediaStatus='active'|'retired'|'all';
 export type MediaQuery={q:string;status:MediaStatus;page:number;per_page:number};
-export type MediaDirectory={items:MediaItem[];pagination:{page:number;per_page:number;total:number;last_page:number};capabilities:MediaCapabilities};
+export type MediaLimits={max_upload_bytes:number;max_dimension:number;max_pixels:number};
+export type MediaDirectory={limits:MediaLimits;items:MediaItem[];pagination:{page:number;per_page:number;total:number;last_page:number};capabilities:MediaCapabilities};
 export type MediaUploadInput={file:File;title:string;default_alt:string};
-export type MediaUploadProgress={phase:'uploading';loaded:number;total?:number}|{phase:'processing'};
+export type MediaUploadProgress={phase:'checking'}|{phase:'uploading';loaded:number;total?:number}|{phase:'processing'};
 export type MediaUploadResult={item:MediaItem;outcome:'created'|'existing'};
 export type MediaFieldErrors=Partial<Record<'file'|'title'|'default_alt',string>>;
 export const MEDIA_MAX_BYTES=8*1024*1024;
+const MAX_DIMENSION=4096,MAX_PIXELS=16_777_216;
+export function isMediaLimits(value:unknown):value is MediaLimits{
+  return object(value)&&Object.keys(value).length===3&&integer(value.max_upload_bytes,1,MEDIA_MAX_BYTES)&&
+    integer(value.max_dimension,1,MAX_DIMENSION)&&integer(value.max_pixels,1,MAX_PIXELS);
+}
+export function mediaByteLimitLabel(bytes:number):string{
+  if(bytes%(1024*1024)===0)return String(bytes/(1024*1024))+' MiB';
+  if(bytes%1024===0)return (bytes/1024).toLocaleString()+' KiB';
+  return bytes.toLocaleString()+' bytes';
+}
 export const MEDIA_ACCEPT='image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp';
 const mimeExt:Record<MediaMime,string>={'image/png':'png','image/jpeg':'jpg','image/webp':'webp'};
 const object=(value:unknown):value is Record<string,unknown>=>typeof value==='object'&&value!==null&&!Array.isArray(value);
 const integer=(v:unknown,min:number,max=Number.MAX_SAFE_INTEGER):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=min&&v<=max;
 const hash=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 const isMime=(v:unknown):v is MediaMime=>typeof v==='string'&&Object.hasOwn(mimeExt,v);
-const validDimensions=(w:unknown,h:unknown):boolean=>integer(w,1,4096)&&integer(h,1,4096)&&w*h<=16_777_216;
+const validDimensions=(w:unknown,h:unknown):boolean=>integer(w,1,MAX_DIMENSION)&&integer(h,1,MAX_DIMENSION)&&w*h<=MAX_PIXELS;
 const MEDIA_PATH=/^\/media\/([a-f0-9]{64})\/([a-f0-9]{64})\.(png|jpg|webp)$/;
 export function mediaPath(value:unknown):{original:string;rendition:string;extension:string}|null{
   if(typeof value!=='string')return null;
@@ -69,7 +80,7 @@ export async function readMedia(query:MediaQuery=defaultMediaQuery,signal?:Abort
   const response=await fetch(endpoint+'?'+mediaSearch(query),{credentials:'same-origin',cache:'no-store',headers,signal});
   if(!response.ok)throw new MediaApiError(response.status,'Media library could not be loaded. Sign in again or retry.');
   const value=await json(response);
-  if(!object(value)||!Array.isArray(value.items)||!value.items.every(isMediaItem)||
+  if(!object(value)||!isMediaLimits(value.limits)||!Array.isArray(value.items)||!value.items.every(isMediaItem)||
     new Set(value.items.map(r=>r.id)).size!==value.items.length||!object(value.pagination)||!object(value.capabilities)||
     !integer(value.pagination.page,1,10000)||!integer(value.pagination.per_page,10,100)||!integer(value.pagination.total,0)||
     !integer(value.pagination.last_page,1)||value.pagination.page>value.pagination.last_page||value.items.length>value.pagination.per_page||
@@ -77,6 +88,13 @@ export async function readMedia(query:MediaQuery=defaultMediaQuery,signal?:Abort
     (query.status==='active'&&value.items.some(r=>r.retired))||(query.status==='retired'&&value.items.some(r=>!r.retired)))
       throw new MediaApiError(500,'Media library returned unsupported data. Nothing has been selected; retry.');
   return value as MediaDirectory;
+}
+export async function readMediaLimits(signal?:AbortSignal):Promise<MediaLimits>{
+  const response=await fetch(endpoint+'/limits',{credentials:'same-origin',cache:'no-store',headers,signal});
+  if(!response.ok)throw new MediaApiError(response.status,'Current upload limits could not be verified. No upload was started. Retry after refreshing the library.');
+  const value=await json(response);
+  if(!isMediaLimits(value))throw new MediaApiError(500,'Current upload limits could not be verified. No upload was started. Retry after refreshing the library.');
+  return value;
 }
 export async function readMediaItem(id:number,signal?:AbortSignal):Promise<MediaItem>{
   if(!integer(id,1))throw new MediaApiError(400,'Invalid media selection.');
@@ -89,10 +107,11 @@ export async function readMediaItem(id:number,signal?:AbortSignal):Promise<Media
 export function suggestMediaTitle(filename:string):string{
   return (filename.replace(/\.(?:png|jpe?g|webp)$/i,'').replace(/[_-]+/g,' ').replace(/[\x00-\x1f\x7f]/g,'').trim()||'Untitled image').slice(0,200);
 }
-export function validateMediaUpload(input:MediaUploadInput):MediaFieldErrors{
+export function validateMediaUpload(input:MediaUploadInput,limits:MediaLimits):MediaFieldErrors{
   const result:MediaFieldErrors={};const {file,title,default_alt}=input;
   if(!file||file.size<=0)result.file='Choose a nonempty PNG, JPEG or WebP image.';
-  else if(file.size>MEDIA_MAX_BYTES)result.file='Choose an image up to 8 MiB.';
+  else if(!isMediaLimits(limits))result.file='Current upload limits could not be verified.';
+  else if(file.size>limits.max_upload_bytes)result.file='Choose an image up to '+mediaByteLimitLabel(limits.max_upload_bytes)+'.';
   else if(file.type&&!isMime(file.type))result.file='Choose a PNG, JPEG or WebP image.';
   if(!title.trim())result.title='Enter an image title.';
   else if(title!==title.trim()||Array.from(title).length>200||/[\x00-\x1f\x7f]/.test(title))result.title='Use a title up to 200 characters without leading/trailing spaces or controls.';
@@ -101,8 +120,12 @@ export function validateMediaUpload(input:MediaUploadInput):MediaFieldErrors{
 }
 function csrf(){const token=document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content;
   if(!token)throw new MediaApiError(419,'Your session could not be verified. Sign in again.');return token;}
-export async function uploadMedia(input:MediaUploadInput,signal?:AbortSignal,onProgress?:(progress:MediaUploadProgress)=>void):Promise<MediaUploadResult>{
-  const invalid=validateMediaUpload(input);if(Object.keys(invalid).length)throw new MediaApiError(422,'Review the image fields before uploading.',invalid);
+export async function uploadMedia(input:MediaUploadInput,signal?:AbortSignal,onProgress?:(progress:MediaUploadProgress)=>void,onLimits?:(limits:MediaLimits)=>void):Promise<MediaUploadResult>{
+  // Both the library and native stock upload path verify current deployment
+  // limits immediately before multipart POST. No cached or assumed smaller cap.
+  onProgress?.({phase:'checking'});
+  const limits=await readMediaLimits(signal);onLimits?.(limits);
+  const invalid=validateMediaUpload(input,limits);if(Object.keys(invalid).length)throw new MediaApiError(422,'Review the image fields before uploading.',invalid);
   const token=csrf();
   if(signal?.aborted)throw new DOMException('Upload cancelled','AbortError');
   return new Promise((resolve,reject)=>{
@@ -116,7 +139,7 @@ export async function uploadMedia(input:MediaUploadInput,signal?:AbortSignal,onP
       done();const v=request.response as unknown;
       if((request.status===201||request.status===200)&&isMediaItem(v))resolve({item:v,outcome:request.status===201?'created':'existing'});
       else if(request.status===422)reject(new MediaApiError(422,'The server rejected this image. Review its format, dimensions or metadata.',errors(v)));
-      else if(request.status===413)reject(new MediaApiError(413,'The image exceeds the server upload limit. Choose a file up to 8 MiB.'));
+      else if(request.status===413)reject(new MediaApiError(413,'The image exceeds the server upload limit. Choose a file up to '+mediaByteLimitLabel(limits.max_upload_bytes)+'.'));
       else if([401,403,419].includes(request.status))reject(new MediaApiError(request.status,'This session cannot upload media. Sign in again or check your permissions.'));
       else reject(new MediaApiError(request.status||500,'Upload could not be confirmed. Refresh the library before trying again.',{},true));
     };
