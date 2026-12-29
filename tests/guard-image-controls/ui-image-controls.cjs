@@ -75,9 +75,24 @@ const para=s=>'<!-- wp:paragraph -->\n<p>'+s+'</p>\n<!-- /wp:paragraph -->';
  }
  async function focal(p,left,top){await number(p,'Focal point left position',left);await number(p,'Focal point top position',top);}
  async function caption(p,block,text){
+  // Native inspector inputs can retain focus after changing dimensions.
+  // Select this exact occurrence through the real native Outline, then
+  // close it and return to the selected block toolbar before captioning.
+  const id=await block.getAttribute('id');assert.ok(id,'exact native Image occurrence id');
+  const outline=p.getByRole('button',{name:'Outline',exact:true});
+  await outline.click();
+  await p.locator('.kern-block-outline').locator('a[href="#'+id+'"]').click();
+  await outline.click();
+  assert(await block.evaluate(el=>el.classList.contains('is-selected')||el.getAttribute('aria-selected')==='true'),'exact intended Image still selected after Outline');
+  await p.getByRole('button',{name:'Block tools',exact:true}).click();
   const toolbar=p.getByRole('button',{name:'Add caption',exact:true});
   await toolbar.waitFor();await toolbar.click();
-  const editor=block.locator('figcaption[contenteditable=true]');await editor.waitFor();await editor.click();await p.keyboard.type(text);
+  const editor=block.locator('figcaption[contenteditable=true]');
+  try{await editor.waitFor({timeout:15000});}catch(error){
+    console.log('Caption selection diagnostic',await imageBlocks(p).evaluateAll(es=>es.map(el=>({id:el.id,selected:el.classList.contains('is-selected')||el.getAttribute('aria-selected')==='true',captions:[...el.querySelectorAll('figcaption')].map(c=>({editable:c.getAttribute('contenteditable'),visible:c.getClientRects().length>0}))}))));
+    throw error;
+  }
+  await editor.click();await p.keyboard.type(text);
  }
  function state(body){
   return [...body.matchAll(/<!-- wp:image (\{[^\n]+\}) -->\n([^]*?)\n<!-- \/wp:image -->/g)].map(m=>({attrs:JSON.parse(m[1]),html:m[2]}));
@@ -123,6 +138,7 @@ const para=s=>'<!-- wp:paragraph -->\n<p>'+s+'</p>\n<!-- /wp:paragraph -->';
    // Compare actual native editor, not separate preview. Fresh reopen
    // removes selection chrome. No style or DOM test overrides.
    await open(editor,home.id);
+   await p.getByRole('button',{name:'Show Site Context',exact:true}).click({timeout:60000});
    const context=await get(editor,C+'/'+home.id+'/context?revision_id='+saved.draft.id);const publicPage=await visitor.newPage();watch(publicPage);const resp=await publicPage.goto(pub+'/',{waitUntil:'load'});assert.equal(resp.status(),200);
    const parity=await compareImageControls({editorPage:p,publicPage,visitorContext:visitor,pub,context:context.context,asset:a,uses:[
      {alt:'Guard contextual first alt',caption:'Guard first informative caption',styles:{objectFit:'cover',objectPosition:'25% 75%',aspectRatio:'16 / 9'}},

@@ -1,7 +1,7 @@
 import {installManagedImageAdapters} from './managedImageEditor';
 import {isManagedImagePath,validImageAlt,validImageCaption,validImagePresentation,imagePresentationKeys} from './imageContract';
 import { registerLayoutBlocks, permittedLayoutBlocks, type LayoutContract } from './layoutBlocks';
-import { createBlock, parse, serialize, setDefaultBlockName, setGroupingBlockName, setUnregisteredTypeHandlerName } from '@wordpress/blocks';
+import { createBlock, parse, serialize, setDefaultBlockName, setGroupingBlockName, setUnregisteredTypeHandlerName, unregisterBlockVariation } from '@wordpress/blocks';
 import { init as initParagraph } from '@wordpress/block-library/build-module/paragraph/index.mjs';
 import { init as initHeading } from '@wordpress/block-library/build-module/heading/index.mjs';
 import { init as initImage } from '@wordpress/block-library/build-module/image/index.mjs';
@@ -29,6 +29,9 @@ export function initialize() {
   installManagedImageAdapters();
   initParagraph(); initHeading(); initImage(); initGroup(); initMissing();
   initList(); initListItem(); initButtons(); initButton(); initColumns(); initColumn(); initQuote(); initSeparator(); initSpacer();
+  // Only constrained Group is in Kern's canonical renderer contract.
+  // Remove native alternate layouts from the newly visible inserter.
+  for(const variation of ['group-row','group-stack','group-grid','group-canvas']) unregisterBlockVariation('core/group',variation);
   registerLayoutBlocks();
   setDefaultBlockName('core/paragraph');
   setGroupingBlockName('core/group');

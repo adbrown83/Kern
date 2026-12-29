@@ -38,7 +38,9 @@ const E=process.env;
    }else{
      assert.equal(context.status(),200);assert(details.context?.header_html&&details.template_id==='page');
      const frame=p.frameLocator('iframe[name=editor-canvas]');
-     await frame.locator('[data-kern-protected=header_html]').waitFor();
+     const show=p.getByRole('button',{name:'Show Site Context',exact:true});await show.waitFor();
+     assert.equal(await frame.locator('[data-kern-protected=header_html]').count(),0);
+     await show.click();await frame.locator('[data-kern-protected=header_html]').waitFor();
      assert.equal(await notice.count(),0);
      const paragraph=frame.locator('p[contenteditable=true]').first();await paragraph.waitFor();assert(await paragraph.isVisible());
      await paragraph.click();await p.keyboard.type('Fresh page native paragraph');
@@ -51,7 +53,7 @@ const E=process.env;
      await p.getByRole('button',{name:'Save draft',exact:true}).click();await p.getByText('Draft saved. Not published.',{exact:false}).waitFor();
      const saved=await (await api('/api/v1/content/'+id)).json();assert.match(saved.draft.body,/Fresh page native paragraph/);assert.match(saved.draft.body,/<!-- wp:heading -->[\s\S]*Fresh heading block/);assert.notEqual(saved.draft.id,record.draft.id);
      await p.reload();await frame.locator('p[contenteditable=true]').first().waitFor();assert.match(await frame.locator('p[contenteditable=true]').first().innerText(),/Fresh page native paragraph/);
-     await frame.locator('[data-kern-protected=header_html]').waitFor();await frame.locator('h2[contenteditable=true]').waitFor();assert.equal(await frame.locator('h2[contenteditable=true]').innerText(),'Fresh heading block');
+     await p.getByRole('button',{name:'Show Site Context',exact:true}).click();await frame.locator('[data-kern-protected=header_html]').waitFor();await frame.locator('h2[contenteditable=true]').waitFor();assert.equal(await frame.locator('h2[contenteditable=true]').innerText(),'Fresh heading block');
      console.log('PASS first ordinary page has actual protected context and visible native Gutenberg paragraph, keyboard edit, slash Heading insertion, Save draft and exact saved reopen without Home, fallback or active publication.');
    }
    const end=await api('/api/v1/site/publications/latest');assert.equal(await end.json(),null);

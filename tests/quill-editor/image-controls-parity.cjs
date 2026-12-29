@@ -39,7 +39,7 @@ const measureAll=els=>els.map(el=>{const r=el.getBoundingClientRect(),s=getCompu
   const publicResponse=await visitor.request.get(publicOrigin+'/');assert.equal((await publicResponse.body()).toString(),publicHtml);
   const css=await visitor.request.get(publicOrigin+context.stylesheet.path);assert.equal(hash(await css.body()),context.stylesheet.sha256);
   await editor.goto(editorOrigin+'/?mode=actualPress&media=1');
-  const frame=editor.frameLocator('iframe[name=editor-canvas]');await frame.locator('header[data-kern-protected]').waitFor();
+  const frame=editor.frameLocator('iframe[name=editor-canvas]');await editor.getByRole('button',{name:'Show Site Context',exact:true}).click();await frame.locator('header[data-kern-protected]').waitFor();
   assert.equal(await editor.locator('#canonical').inputValue(),body);
   assert.ok(await frame.locator('style').evaluateAll((els,source)=>els.some(e=>e.textContent.includes(source)),context.stylesheet.bytes));
   for(const width of [1440,1280,768,390,320]){

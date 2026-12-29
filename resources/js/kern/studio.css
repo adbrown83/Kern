@@ -207,3 +207,42 @@ body:has(> #kern-app .kern-studio){margin:0;}
 .studio-basket-items{flex-basis:100%;font-size:.875rem}.studio-basket-items summary{cursor:pointer;font-weight:600}.studio-basket-items li{display:grid;gap:.3rem}.studio-basket-items .studio-button{justify-self:start}.studio-table-scroll-hint{font-size:.75rem;color:var(--kern-ui-muted);margin:.5rem .75rem}@media(min-width:769px){.studio-table-scroll-hint{display:none}}
 
 .studio-inspector-heading{display:flex;justify-content:space-between;align-items:start;gap:.5rem}.studio-inspector-return{display:none}@media(max-width:768px){.studio-inspector-return{display:inline-flex;min-height:44px}.studio-inspector-heading h2{scroll-margin-top:.75rem}}
+
+/* Native editor affordances: scoped to Studio chrome, never the site canvas. */
+.kern-editor-tools{min-width:0;padding:.55rem .75rem;border-bottom:1px solid var(--kern-ui-line);background:var(--kern-ui-paper)}
+.kern-editor-actions,.kern-outline-actions{display:flex;align-items:center;flex-wrap:wrap;gap:.4rem;min-width:0}
+.kern-editor-tool,.kern-editor-actions>button{display:inline-flex;align-items:center;justify-content:center;gap:.35rem;min-height:40px;max-width:100%;font-family:inherit;font-size:.8125rem;font-weight:650;line-height:1.3;padding:.5rem .7rem;white-space:normal;border:1px solid var(--kern-ui-control-boundary);border-radius:.35rem;background:var(--kern-ui-paper);color:var(--kern-ui-primary);cursor:pointer}
+.kern-editor-tool:hover:not(:disabled),.kern-editor-actions>button:hover:not(:disabled){background:var(--kern-ui-surface)}
+.kern-editor-tool[aria-expanded=true],.kern-editor-actions>button[aria-expanded=true]{background:var(--kern-ui-nav);border-color:var(--kern-ui-primary)}
+.kern-editor-tool:disabled,.kern-editor-actions>button:disabled{color:var(--kern-ui-muted);background:var(--kern-ui-nav);border-color:var(--kern-ui-line);cursor:not-allowed}
+.kern-editor-tool:focus-visible,.kern-editor-actions>button:focus-visible,.kern-block-outline:focus-visible{outline:2px solid var(--kern-ui-focus);outline-offset:2px}
+.kern-empty-content-hint{font-size:.875rem;line-height:1.4;color:var(--kern-ui-muted);margin:.5rem 0 0;overflow-wrap:anywhere}
+.kern-block-outline{min-width:0;max-width:100%;margin-top:.5rem;padding:.5rem;border:1px solid var(--kern-ui-line);border-radius:.35rem;background:var(--kern-ui-surface)}
+.kern-outline-tree{min-width:0;max-width:100%;max-height:min(18rem,40dvh);overflow:auto;overscroll-behavior:contain}
+.kern-block-outline p{font-size:.8125rem;color:var(--kern-ui-muted);margin:.25rem 0 .5rem;overflow-wrap:anywhere}
+.kern-block-outline h2,.kern-block-outline h3{margin:0 0 .5rem;font-size:.875rem;line-height:1.4}
+.kern-outline-actions{margin:.35rem 0}
+@media(max-width:768px){
+  .kern-editor-tools{padding:.5rem}
+  .kern-editor-tool,.kern-editor-actions>button{min-height:44px}
+  .kern-outline-tree{max-height:min(15rem,35dvh)}
+}
+
+/* The native floating toolbar is portaled outside the Studio canvas. Its
+ * desktop overflow:visible override otherwise exceeds a 320px viewport.
+ * Bound only this toolbar; retain its real controls and keyboard scrolling. */
+@media(max-width:480px){
+  .components-popover.block-editor-block-list__block-popover,
+  .components-popover.block-editor-block-list__block-popover .components-popover__content{
+    max-inline-size:calc(100vw - 2rem);min-inline-size:0
+  }
+  .components-popover.block-editor-block-list__block-popover .block-editor-block-contextual-toolbar{
+    max-inline-size:100%;min-inline-size:0
+  }
+  /* The pinned stock Popover stylesheet is loaded after Studio and resets
+   * this particular floating toolbar to overflow:visible. The specific
+   * scroll container must retain its native horizontal scroll behavior. */
+  .components-popover.block-editor-block-popover.block-editor-block-list__block-popover .block-editor-block-toolbar{
+    max-inline-size:100%;min-inline-size:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;overscroll-behavior-inline:contain
+  }
+}

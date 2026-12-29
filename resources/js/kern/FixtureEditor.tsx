@@ -1,8 +1,9 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { BlockCanvas, BlockEditorProvider, BlockList } from '@wordpress/block-editor';
-import { SlotFillProvider } from '@wordpress/components';
-import { createBlock, parse, serialize } from '@wordpress/blocks';
-import { allowedBlockTypes, compatibilityIssue, inspectMarkup } from './fixture';
+import { BlockCanvas, BlockEditorProvider, BlockList, Inserter, __experimentalListView as NativeListView, store as blockEditorStore } from '@wordpress/block-editor';
+import { useSelect, useDispatch } from '@wordpress/data';
+import { SlotFillProvider, SelectControl } from '@wordpress/components';
+import { createBlock, getBlockType, parse, serialize } from '@wordpress/blocks';
+import { allowedBlockTypes, compatibilityIssue, inspectMarkup, emptyParagraphMarkup } from './fixture';
 import { createHistory, recordHistory, undoHistory, redoHistory } from './editorHistory';
 import type { EditorHistory } from './editorHistory';
 import { LayoutContractContext, permittedLayoutBlocks, type LayoutContract } from './layoutBlocks';
@@ -31,9 +32,73 @@ const settings = {
   disableCustomFontSizes: true,
   disableCustomGradients: true,
   supportsLayout: true,
+  canLockBlocks: false,
   // No media upload, WP REST entity emulation, inspector style controls or
   // arbitrary design attributes in this deliberately constrained block set.
 };
+
+// Native pinned API: Gutenberg's exported List View is still explicitly
+// experimental. Keep it behind this one adapter; no private store unlock or
+// duplicate tree. It shares the exact same provider and block identities.
+function EditorTools({empty,managedMedia,siteContextControl,siteContextAvailable,showSiteContext,onToggleSiteContext,onPaste,onDrop}:{empty:boolean;managedMedia:boolean;siteContextControl:boolean;siteContextAvailable:boolean;showSiteContext:boolean;onToggleSiteContext:()=>void;onPaste:React.ClipboardEventHandler<HTMLDivElement>;onDrop:React.DragEventHandler<HTMLDivElement>}) {
+  const [outline,setOutline]=useState(false);
+  const panel=useRef<HTMLDivElement>(null);
+  const {updateBlockAttributes,removeBlocks}=useDispatch(blockEditorStore);
+  const selected=useSelect(select=>{
+    const editor=select(blockEditorStore),id=editor.getSelectedBlockClientId();
+    const name=id?editor.getBlockName(id):null;
+    const root=id?editor.getBlockRootClientId(id):null;
+    const siblings=id&&editor.hasInserterItems(root??'');
+    const inside=id&&name&&['core/group','core/columns','core/column','core/list','core/list-item','core/buttons','core/quote'].includes(name)&&editor.hasInserterItems(id);
+    return {id,name,root,siblings:!!siblings,inside:!!inside,canRemove:!!id&&editor.canRemoveBlock(id),level:name==='core/heading'&&id?editor.getBlockAttributes(id)?.level??2:2};
+  },[]);
+  const label=selected.name?getBlockType(selected.name)?.title??selected.name:null;
+  function focusToolbar(){
+    const editor=panel.current?.closest('.kern-editor');
+    if(!editor||!selected.id)return;
+    const iframe=editor.querySelector<HTMLIFrameElement>('iframe[name="editor-canvas"]');
+    const docs=[document,iframe?.contentDocument].filter(Boolean) as Document[];
+    const focus=()=>{
+      for(const doc of docs){
+        const target=Array.from(doc.querySelectorAll<HTMLElement>('.block-editor-block-toolbar button:not(:disabled)')).find(el=>el.getClientRects().length&&!el.closest('[inert],[aria-hidden="true"]'));
+        if(target){target.focus();if(doc.activeElement===target)return true;}
+      }
+      return false;
+    };
+    if(!focus()){
+      iframe?.contentDocument?.getElementById('block-'+selected.id)?.focus();
+      requestAnimationFrame(focus);
+    }
+  }
+  return <div className="kern-editor-tools" ref={panel} onPasteCapture={onPaste} onDropCapture={onDrop}>
+    <div className="kern-editor-actions" aria-label="Block editor actions">
+      <Inserter shouldDirectInsert={false} toggleProps={{className:'block-editor-inserter__toggle kern-editor-tool',label:'Add block',children:'Add block'}}/>
+      <button className="kern-editor-tool" type="button" aria-expanded={outline} aria-controls="kern-block-outline" onClick={()=>setOutline(v=>!v)}>Outline</button>
+      <button className="kern-editor-tool" type="button" disabled={!selected.id} onClick={focusToolbar}>Block tools</button>
+      {managedMedia&&selected.name==='core/image'&&<button className="kern-editor-tool" type="button" onClick={()=>{
+        const target=panel.current?.closest('.kern-editor')?.querySelector<HTMLElement>('#kern-image-settings');target?.focus();target?.scrollIntoView({block:'nearest'});
+      }}>Image settings</button>}
+      {siteContextControl&&<button className="kern-editor-tool" type="button" disabled={!siteContextAvailable} aria-pressed={showSiteContext} onClick={onToggleSiteContext}>{showSiteContext?'Hide Site Context':'Show Site Context'}</button>}
+      <span aria-live="polite">{label?`${label} selected`:'Select a block to edit its settings.'}</span>
+    </div>
+    {selected.id&&selected.name==='core/heading'&&<div className="kern-selected-settings" aria-label="Heading settings">
+      <SelectControl label="Heading level" value={String(selected.level)} options={[1,2,3,4,5,6].map(level=>({label:`H${level}`,value:String(level)}))} onChange={value=>{
+        const level=Number(value);if(selected.id&&Number.isInteger(level)&&level>=1&&level<=6)updateBlockAttributes(selected.id,{level});
+      }}/>
+    </div>}
+    {empty&&<p className="kern-empty-content-hint">Start writing in the editable body below, or choose Add block. Open Outline to navigate, move or remove blocks.</p>}
+    {outline&&<div className="kern-block-outline" id="kern-block-outline" aria-label="Block outline">
+      <p>Choose a block to edit it. Use the native movers or the insertion and removal controls below. Styles, custom block names, locks and visibility are not supported.</p>
+      <div className="kern-outline-tree"><NativeListView showBlockMovers isExpanded focusOnMount description="Page block hierarchy"/></div>
+      <div className="kern-editor-actions">
+        {selected.siblings&&selected.id&&<Inserter clientId={selected.id} rootClientId={selected.root??''} shouldDirectInsert={false} toggleProps={{className:'block-editor-inserter__toggle kern-editor-tool',label:'Add before selected block',children:'Add before selected block'}}/>}
+        {selected.siblings&&<Inserter rootClientId={selected.root??''} shouldDirectInsert={false} toggleProps={{className:'block-editor-inserter__toggle kern-editor-tool',label:'Add after selected block',children:'Add after selected block'}}/>}
+        {selected.canRemove&&selected.id&&<button className="kern-editor-tool" type="button" onClick={()=>{if(selected.id)removeBlocks([selected.id],true)}}>Remove selected block</button>}
+        {selected.inside&&selected.id&&<Inserter rootClientId={selected.id} isAppender shouldDirectInsert={false} toggleProps={{className:'block-editor-inserter__toggle kern-editor-tool',label:'Add inside selected block',children:'Add inside selected block'}}/>}
+      </div>
+    </div>}
+  </div>;
+}
 
 export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady, onInvalidBlocks, onContextValidity, readOnly = false, mode='content',layoutFields,layoutParts,layoutEntryId,siteContext,layoutStylesheet,enableManagedMedia=false }: FixtureEditorProps) {
   const managedMedia=enableManagedMedia&&mode==='content';
@@ -56,6 +121,7 @@ export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady
   const stylePending=hasContextOrStyle&&styleShape&&!checked;
   const styleIssue=hasContextOrStyle&&(!styleShape||(checked&&approvedStyle.css===null));
   const [uploadNotice,setUploadNotice]=useState('');
+  const [showSiteContext,setShowSiteContext]=useState(false);
   const allowedSettings=useMemo(()=>({...settings,allowedBlockTypes:[...allowedBlockTypes,...permittedLayoutBlocks({mode,layoutEntryId})],
     ...(managedMedia&&!readOnly?{mediaUpload:(request:Parameters<typeof managedMediaUpload>[0])=>managedMediaUpload(request,setUploadNotice),allowedMimeTypes:{png:'image/png',jpg:'image/jpeg',webp:'image/webp'},imageDefaultSize:'full',imageSizes:[{slug:'full',name:'Full size'}],imageEditing:false,__experimentalFeatures:{dimensions:{defaultAspectRatios:false,aspectRatios:{theme:managedImageRatios}}}}:{})}),[mode,layoutEntryId,managedMedia,readOnly]);
   // Intentionally read markup only as a mount input; parent remounts for a deliberate reopen.
@@ -181,20 +247,21 @@ export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady
       {stylePending&&<p role="status">Checking saved layout style…</p>}
       {styleIssue&&<p role="status">The approved theme stylesheet could not be verified. Showing editable body with default styles; use the saved-revision preview to inspect the effective theme.</p>}
       {context.issue&&<p role="status">{context.issue}</p>}
-      {context.sections&&<p className="kern-context-status">Saved site layout · header, footer and layout bindings are protected. Only the body is editable here.</p>}
+      {context.sections&&<p className="kern-context-status">{showSiteContext?'Saved site layout · header, footer and layout bindings are protected. Only the body is editable here.':'Editing page content · shared site layout is verified but hidden. Show Site Context to view it.'}</p>}
       <SlotFillProvider>
         <ManagedMediaContext.Provider value={{enabled:managedMedia&&!readOnly,notice:setPasteNotice}}>
         <LayoutContractContext.Provider value={contract}>
         <BlockEditorProvider value={blocks} settings={allowedSettings}
           onInput={(next) => update(next)} onChange={(next) => update(next)}>
+          <EditorTools empty={blocks.length===0||(blocks.length===1&&blocks[0].name==='core/paragraph'&&serialize(blocks)===emptyParagraphMarkup())} managedMedia={managedMedia} siteContextControl={mode==='content'} siteContextAvailable={mode==='content'&&!!context.sections} showSiteContext={showSiteContext} onToggleSiteContext={()=>setShowSiteContext(v=>!v)} onPaste={onPaste} onDrop={rejectExternalDrop}/>
           <BlockCanvas height="640px" styles={[{ css },{css: `.kern-layout-slot{display:grid;gap:.35rem;padding:1rem;border:1px dashed #74837b;background:#f6f7f5;color:#172720}.kern-layout-slot small{font-size:.75em}.kern-layout-slot label{display:grid;gap:.25rem}.kern-layout-slot select{max-width:100%}[data-kern-protected]{pointer-events:none;user-select:none}.kern-content .wp-block-image .components-resizable-box__handle{display:none!important}`}] }>
-            {context.sections?.header_html}
+            {showSiteContext&&context.sections?.header_html}
             <main className="kern-content" onKeyDownCapture={onHistoryKey} onPasteCapture={onPaste} onDropCapture={rejectExternalDrop}>
-              {context.sections?.before_html}
+              {showSiteContext&&context.sections?.before_html}
               <BlockList />
-              {context.sections?.after_html}
+              {showSiteContext&&context.sections?.after_html}
             </main>
-            {context.sections?.footer_html}
+            {showSiteContext&&context.sections?.footer_html}
           </BlockCanvas>
           <ManagedImageContentControls/>
         </BlockEditorProvider>
