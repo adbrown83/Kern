@@ -79,6 +79,7 @@ assertTest($plan['redirects']['/old-services'] === ['status'=>301,'location'=>'/
 assertTest(str_contains($plan['artifacts']['index.html'],'rel="canonical" href="https://kern.example.test/"'), 'configured canonical origin and root path');
 assertTest(str_contains($plan['artifacts']['index.html'],'A fictional &lt;demo&gt; &amp; safe test.'), 'SEO description escaped');
 assertTest(str_contains($plan['artifacts']['about/index.html'],'About &amp; Company') && str_contains($plan['artifacts']['about/index.html'],'href="/about" aria-current="page"'), 'published nav with escaped label and active route');
+assertTest(str_contains($plan['artifacts']['about/index.html'],'href="#kern-content"') && str_contains($plan['artifacts']['about/index.html'],'id="kern-content" class="kern-content" tabindex="-1"'), 'skip link has explicit keyboard-focusable main target');
 assertTest(str_contains($plan['artifacts']['services/web-design/index.html'],'<title>Website Design | Kern Demo Company</title>'), 'SEO title override');
 assertTest(str_contains($plan['artifacts']['services/web-alias/index.html'],'rel="canonical" href="https://kern.example.test/services/web-design"'), 'terminal local canonical override');
 assertTest(str_contains($plan['artifacts']['staff/noindex-sample/index.html'],'name="robots" content="noindex,follow"'), 'explicit noindex metadata');

@@ -32,11 +32,13 @@ From repository root with native PHP 8.4.29 and Python 3, using the Phase 1 pinn
     export KERN_PRESS_RUNTIME_ROOT=/path/to/disposable/writable/scratch
     php tests/PressPhase2/site.php
     python3 tests/PressPhase2/static-http.py /path/from/PUBLIC_ROOT
+    # For continued disposable browser/API integration, use loopback-only serve mode:
+    python3 tests/PressPhase2/static-http.py /path/to/release/root --serve 0
     php tests/PressSpike/run.php
 
-69/69 native site publication tests passed. The fictional site has 12 mapped items including home, about, nested services, staff, news, contact, canonical override and noindex variants, and fallback. Checks resolved paths, safety, route/redirect collisions, canonical/SEO and navigation, preview/public same bytes, full snapshot activation, explicit revision map, stale/idempotent requests, unsafe/extra artifact failures, interrupted-state recovery and verified rollback. Prior Phase 1 acceptance suite still 64/64.
+70/70 native site publication tests passed (including explicit focusable skip-link main target). The fictional site has 12 mapped items including home, about, nested services, staff, news, contact, canonical override and noindex variants, and fallback. Checks resolved paths, safety, route/redirect collisions, canonical/SEO and navigation, preview/public same bytes, full snapshot activation, explicit revision map, stale/idempotent requests, unsafe/extra artifact failures, interrupted-state recovery and verified rollback. Prior Phase 1 acceptance suite still 64/64.
 
-26/26 loopback HTTP checks passed with a manifest-aware static origin test harness: actual HTTP 200, single-hop 301 with Location, true 404 (including reserved /404, missing/draft paths, direct index/manifest, route aliases/traversal and absent assets); sitemap/robots, content-hashed CSS and PNG with correct MIME/digests; HEAD without body; no untrusted Host influence. No database or PHP server needed for those HTTP requests. A bare directory/file server is not expected to understand the generated redirect/status map. The loopback Python harness serves the exact active release and is not a production deployment.
+26/26 loopback HTTP checks passed with a manifest-aware static origin test harness: actual HTTP 200, single-hop 301 with Location, true 404 (including reserved /404, missing/draft paths, direct index/manifest, route aliases/traversal and absent assets); sitemap/robots, content-hashed CSS and PNG with correct MIME/digests; HEAD without body; no untrusted Host influence. No database or PHP server needed for those HTTP requests. A bare directory/file server is not expected to understand the generated redirect/status map. The loopback Python harness serves the exact active release and is not a production deployment. Reusable serve mode prints its loopback address; verified HTTP 200 with an active release and safe HTTP 503 before first activation.
 
 ## Limits
 

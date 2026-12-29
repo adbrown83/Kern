@@ -4,17 +4,20 @@ declare(strict_types=1);
 namespace App\Domain\Publishing;
 
 /**
- * Phase 1 only: deliberately restricted grammar for the known stock save() output.
+ * Phase 2A: deliberately restricted grammar for known pinned stock save() output.
  *
  * WP_Block_Parser is a pinned dependency, loaded by the caller. It separates
  * the block tree; it is NOT the validator or the renderer. All emitted tags
  * and attributes are generated here. Canonical editor input is never altered.
  * No WordPress runtime, PHP templates from input, raw HTML, arbitrary URLs,
- * inline CSS, network fetching, custom blocks, or plugin callbacks.
+ * arbitrary CSS, network fetching, custom blocks, or plugin callbacks. Only two\n * bounded numeric style properties (column flex-basis and spacer height) are\n * reconstructed from validated block attributes, never copied from editor CSS.
  */
 final class BlockRenderer
 {
-    private const BLOCK_NAMES = ['paragraph', 'heading', 'image', 'group'];
+    private const BLOCK_NAMES = ['paragraph', 'heading', 'image', 'group', 'list', 'list-item', 'buttons', 'button', 'columns', 'column', 'quote', 'separator', 'spacer'];
+    private const CONTAINERS = ['core/group','core/list','core/list-item','core/buttons','core/columns','core/column','core/quote'];
+    private const REQUIRED_PARENTS = ['core/list-item'=>'core/list','core/button'=>'core/buttons','core/column'=>'core/columns'];
+    private const CHILD_TYPES = ['core/list'=>['core/list-item'],'core/list-item'=>['core/list'],'core/buttons'=>['core/button'],'core/columns'=>['core/column'],'core/quote'=>['core/paragraph']];
     private const MAX_BYTES = 131072;
     private const MAX_BLOCKS = 128;
     private const MAX_DEPTH = 8;
@@ -91,7 +94,7 @@ final class BlockRenderer
                 $header .= '</ul></nav>';
             }
             $header .= "</header>\n";
-            $mainAttributes = 'id="kern-content" class="kern-content"';
+            $mainAttributes = 'id="kern-content" class="kern-content" tabindex="-1"';
         }
         $html = "<!doctype html>\n<html lang=\"".$lang."\">\n<head>\n<meta charset=\"utf-8\">\n"
             ."<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>".$safeTitle."</title>\n"
@@ -198,7 +201,7 @@ final class BlockRenderer
     /**
      * @param array<string,mixed> $block
      */
-    private function renderBlock(array $block, array $media, int $depth, int &$count): string
+    private function renderBlock(array $block, array $media, int $depth, int &$count, ?string $parent = null): string
     {
         if (++$count > self::MAX_BLOCKS || $depth > self::MAX_DEPTH) {
             $this->invalid('block_limit', 'Block document exceeds the spike limit.');
@@ -211,8 +214,15 @@ final class BlockRenderer
         if (!is_array($attrs) || !is_array($children) || !is_array($parts) || !is_string($html)) {
             $this->invalid('invalid_block_tree', 'Invalid parser output.');
         }
-        if ($name !== 'core/group' && ($children !== [] || in_array(null, $parts, true))) {
-            $this->invalid('invalid_nesting', 'Only a group may contain child blocks.');
+        if (!in_array($name, self::CONTAINERS, true) && ($children !== [] || in_array(null, $parts, true))) {
+            $this->invalid('invalid_nesting', 'This block cannot contain child blocks.');
+        }
+        if (isset(self::REQUIRED_PARENTS[$name]) && self::REQUIRED_PARENTS[$name] !== $parent) {
+            $this->invalid('invalid_nesting', 'Block requires its supported parent context.');
+        }
+        if ($parent !== null && isset(self::CHILD_TYPES[$parent])
+            && !in_array($name, self::CHILD_TYPES[$parent], true)) {
+            $this->invalid('invalid_nesting', 'Unsupported child block for this parent.');
         }
 
         switch ($name) {
@@ -225,7 +235,7 @@ final class BlockRenderer
 
             case 'core/heading':
                 $this->onlyKeys($attrs, ['level']);
-                $level = $attrs['level'] ?? 2;
+                $level = array_key_exists('level', $attrs) ? $attrs['level'] : 2;
                 if (!is_int($level) || $level < 1 || $level > 6) {
                     $this->invalid('invalid_attributes', 'Heading level must be an integer from 1 to 6.');
                 }
@@ -242,34 +252,174 @@ final class BlockRenderer
                 if (array_key_exists('layout', $attrs) && $attrs['layout'] !== ['type' => 'constrained']) {
                     $this->invalid('invalid_attributes', 'Only the default constrained group layout is supported.');
                 }
-                // Literal shape check, not a general HTML parser. Interstitial
-                // bytes must be whitespace, and each parser null corresponds
-                // to exactly one recursively validated child.
-                $shape = '';
-                $placeholderCount = 0;
-                foreach ($parts as $part) {
-                    if ($part === null) {
-                        $shape .= "\x01";
-                        $placeholderCount++;
-                    } elseif (is_string($part)) {
-                        $shape .= $part;
-                    } else {
-                        $this->invalid('invalid_block_tree', 'Invalid group content fragment.');
+                return $this->renderContainer('<div class="wp-block-group">', '</div>', $parts, $children, $media, $depth, $count, $name);
+
+            case 'core/list':
+                $this->onlyKeys($attrs, ['ordered']);
+                if (array_key_exists('ordered', $attrs) && !is_bool($attrs['ordered'])) {
+                    $this->invalid('invalid_attributes', 'List ordering must be boolean.');
+                }
+                $tag = ($attrs['ordered'] ?? false) ? 'ol' : 'ul';
+                return $this->renderContainer('<'.$tag.' class="wp-block-list">', '</'.$tag.'>', $parts, $children, $media, $depth, $count, $name);
+
+            case 'core/list-item':
+                $this->onlyKeys($attrs, []);
+                $shape = $this->blockShape($parts, $children);
+                if (count($children) > 1
+                    || !preg_match('/\A\s*<li>([^\x01]*)(?:\x01\s*)?<\/li>\s*\z/sD', $shape, $m)) {
+                    $this->invalid('invalid_markup', 'List item must contain inline text and at most one nested list.');
+                }
+                $text = $this->renderRichText($m[1]);
+                if (!$this->hasText($text)) {
+                    $this->invalid('invalid_markup', 'List item requires meaningful text.');
+                }
+                $nested = $this->renderChildren($children, $media, $depth, $count, $name);
+                return '<li>'.$text.($nested === '' ? '' : "\n".$nested)."</li>\n";
+
+            case 'core/buttons':
+                $this->onlyKeys($attrs, []);
+                return $this->renderContainer('<div class="wp-block-buttons">', '</div>', $parts, $children, $media, $depth, $count, $name);
+
+            case 'core/button':
+                return $this->renderButton($attrs, $html);
+
+            case 'core/columns':
+                $this->onlyKeys($attrs, []);
+                if (count($children) < 1 || count($children) > 6) {
+                    $this->invalid('invalid_nesting', 'Columns must contain one to six supported columns.');
+                }
+                $widthCount = 0;
+                $widthTotal = 0;
+                foreach ($children as $child) {
+                    if (($child['blockName'] ?? null) !== 'core/column' || !is_array($child['attrs'] ?? null)) {
+                        $this->invalid('invalid_nesting', 'Columns accept only column children.');
+                    }
+                    if (array_key_exists('width', $child['attrs'])) {
+                        $widthCount++;
+                        $widthTotal += $this->columnWidth($child['attrs']['width']);
                     }
                 }
-                if ($placeholderCount !== count($children) || $placeholderCount === 0
-                    || !preg_match('/\A\s*<div class="wp-block-group">\s*(?:\x01\s*)+<\/div>\s*\z/sD', $shape)) {
-                    $this->invalid('invalid_markup', 'Group contains unsupported markup or no child blocks.');
+                if ($widthCount !== 0 && ($widthCount !== count($children) || $widthTotal !== 100)) {
+                    $this->invalid('invalid_attributes', 'Use default equal columns or explicit integer percentages totaling 100.');
                 }
-                $rendered = "<div class=\"wp-block-group\">\n";
-                foreach ($children as $child) {
-                    $rendered .= $this->renderBlock($child, $media, $depth + 1, $count);
+                return $this->renderContainer('<div class="wp-block-columns">', '</div>', $parts, $children, $media, $depth, $count, $name);
+
+            case 'core/column':
+                $this->onlyKeys($attrs, ['width']);
+                $width = array_key_exists('width', $attrs) ? $this->columnWidth($attrs['width']) : null;
+                // Both the wrapper and CSS value are rebuilt from the small,
+                // validated numeric attribute domain; arbitrary style is denied.
+                $opening = '<div class="wp-block-column"'.($width === null ? '' : ' style="flex-basis:'.$width.'%"').'>';
+                return $this->renderContainer($opening, '</div>', $parts, $children, $media, $depth, $count, $name);
+
+            case 'core/quote':
+                $this->onlyKeys($attrs, []);
+                $shape = $this->blockShape($parts, $children);
+                if ($children === []
+                    || !preg_match('/\A\s*<blockquote class="wp-block-quote">\s*(?:\x01\s*)+(?:<cite>([^\x01]*)<\/cite>)?\s*<\/blockquote>\s*\z/sD', $shape, $m)) {
+                    $this->invalid('invalid_markup', 'Quote must contain paragraphs and an optional citation.');
                 }
-                return $rendered."</div>\n";
+                $citation = isset($m[1]) ? '<cite>'.$this->renderRichText($m[1])."</cite>\n" : '';
+                return "<blockquote class=\"wp-block-quote\">\n".$this->renderChildren($children, $media, $depth, $count, $name).$citation."</blockquote>\n";
+
+            case 'core/separator':
+                $this->onlyKeys($attrs, []);
+                if (!preg_match('/\A\s*<hr class="wp-block-separator has-alpha-channel-opacity"\s*\/?>\s*\z/D', $html)) {
+                    $this->invalid('invalid_markup', 'Only default separator markup is supported.');
+                }
+                return "<hr class=\"wp-block-separator has-alpha-channel-opacity\">\n";
+
+            case 'core/spacer':
+                $this->onlyKeys($attrs, ['height']);
+                $height = array_key_exists('height', $attrs) ? $attrs['height'] : '100px';
+                if (!is_string($height) || !preg_match('/\A(0|[1-9][0-9]{0,2})px\z/D', $height, $size)
+                    || (int) $size[1] > 256) {
+                    $this->invalid('invalid_attributes', 'Spacer height must be a whole pixel value between 0 and 256.');
+                }
+                $expected = '<div style="height:'.(int) $size[1].'px" aria-hidden="true" class="wp-block-spacer"></div>';
+                if (trim($html) !== $expected) {
+                    $this->invalid('invalid_markup', 'Spacer markup must match its approved height and attributes.');
+                }
+                return $expected."\n";
 
             default:
                 $this->invalid('unsupported_block', 'Unsupported block in parsed document.');
         }
+    }
+
+    private function blockShape(array $parts, array $children): string
+    {
+        // Input encoding rule rejects the sentinel byte in canonical markup.
+        $shape = '';
+        $placeholderCount = 0;
+        foreach ($parts as $part) {
+            if ($part === null) {
+                $shape .= "\x01";
+                $placeholderCount++;
+            } elseif (is_string($part)) {
+                $shape .= $part;
+            } else {
+                $this->invalid('invalid_block_tree', 'Invalid container content fragment.');
+            }
+        }
+        if ($placeholderCount !== count($children)) {
+            $this->invalid('invalid_nesting', 'Container child count does not match parsed inner content.');
+        }
+        return $shape;
+    }
+
+    private function renderChildren(array $children, array $media, int $depth, int &$count, string $parent): string
+    {
+        $rendered = '';
+        foreach ($children as $child) {
+            $rendered .= $this->renderBlock($child, $media, $depth + 1, $count, $parent);
+        }
+        return $rendered;
+    }
+
+    private function renderContainer(string $opening, string $closing, array $parts, array $children, array $media, int $depth, int &$count, string $parent): string
+    {
+        $shape = $this->blockShape($parts, $children);
+        $pattern = '~\A\s*'.preg_quote($opening, '~').'\s*(?:\x01\s*)+'.preg_quote($closing, '~').'\s*\z~sD';
+        if ($children === [] || !preg_match($pattern, $shape)) {
+            $this->invalid('invalid_markup', 'Container contains unsupported markup or no child blocks.');
+        }
+        return $opening."\n".$this->renderChildren($children, $media, $depth, $count, $parent).$closing."\n";
+    }
+
+    private function columnWidth(mixed $value): int
+    {
+        if (!is_string($value) || !preg_match('/\A(?:[1-9][0-9]?|100)%\z/D', $value)) {
+            $this->invalid('invalid_attributes', 'Column width must be an integer percentage 1–100.');
+        }
+        return (int) $value;
+    }
+
+    private function renderButton(array $attrs, string $html): string
+    {
+        $this->onlyKeys($attrs, []);
+        $grammar = '(?:[ \t\r\n]+[a-zA-Z][a-zA-Z0-9_-]*="[^"]*")*';
+        if (!preg_match('/\A\s*<div class="wp-block-button"><a('.$grammar.')>(.*)<\/a><\/div>\s*\z/sD', $html, $m)) {
+            $this->invalid('invalid_markup', 'Unexpected button markup.');
+        }
+        $anchor = $this->readAttributes($m[1]);
+        $this->onlyKeys($anchor, ['class','href']);
+        if (($anchor['class'] ?? null) !== 'wp-block-button__link wp-element-button' || !is_string($anchor['href'] ?? null)) {
+            $this->invalid('invalid_markup', 'Button requires an approved class and local route.');
+        }
+        $path = SiteRoutePolicy::path($anchor['href']);
+        $label = $this->renderRichText($m[2]);
+        if (!$this->hasText($label)) {
+            $this->invalid('invalid_markup', 'Button requires meaningful link text.');
+        }
+        return '<div class="wp-block-button"><a class="wp-block-button__link wp-element-button" href="'
+            .$this->escape($path).'">'.$label."</a></div>\n";
+    }
+
+    /** Check visible text only after the exact allowlisted rich-text render. */
+    private function hasText(string $safeMarkup): bool
+    {
+        return preg_match('/[^\s\p{Z}\p{Cf}]/u', $this->decode(strip_tags($safeMarkup))) === 1;
     }
 
     /**

@@ -6,6 +6,7 @@ statuses. This loopback-only HTTP origin consumes one fixed active pointer
 per request and serves just the manifest-declared files, redirects and
 fallback. No Laravel, PHP, database, sessions or dynamic content access.
 """
+import argparse
 import hashlib
 import http.client
 import http.server
@@ -16,7 +17,11 @@ import re
 import sys
 import threading
 
-ROOT = pathlib.Path(sys.argv[1])
+parser = argparse.ArgumentParser(description="Loopback-only Kern manifest origin prototype")
+parser.add_argument("root", type=pathlib.Path, help="trusted site release root, not public docroot")
+parser.add_argument("--serve", type=int, metavar="PORT", help="serve continuously on 127.0.0.1 (0 = ephemeral port)")
+args = parser.parse_args()
+ROOT = args.root
 MIMES = {".html": "text/html; charset=utf-8", ".png": "image/png",
          ".css": "text/css; charset=utf-8", ".xml": "application/xml; charset=utf-8",
          ".txt": "text/plain; charset=utf-8"}
@@ -32,12 +37,17 @@ class ManifestOrigin(http.server.BaseHTTPRequestHandler):
     def serve_artifact(self, head=False):
         # Read the symlink once; the resolved immutable release is then fixed
         # for this request, even while another process replaces current.
-        target = os.readlink(ROOT / "current")
-        if not re.fullmatch(r"releases/[a-f0-9]{64}/public", target):
-            self.send_error(503)
+        try:
+            target = os.readlink(ROOT / "current")
+            if not re.fullmatch(r"releases/[a-f0-9]{64}/public", target):
+                raise ValueError("invalid active pointer")
+            public = ROOT / target
+            manifest = json.loads((public.parent / "manifest.json").read_text())
+            if not all(key in manifest for key in ("routes", "redirects", "fallback", "asset_sha256", "artifact_sha256")):
+                raise ValueError("not a complete full-site manifest")
+        except (OSError, ValueError, TypeError):
+            self.send_error(503, "No coherent active static release")
             return
-        public = ROOT / target
-        manifest = json.loads((public.parent / "manifest.json").read_text())
         raw_target = self.requestline.split(" ")[1]
         route = raw_target.split("?", 1)[0]
         # This prototype intentionally rejects normalization/aliases rather
@@ -84,7 +94,16 @@ class ManifestOrigin(http.server.BaseHTTPRequestHandler):
             self.wfile.write(payload)
 
 
-server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), ManifestOrigin)
+server = http.server.ThreadingHTTPServer(("127.0.0.1", args.serve if args.serve is not None else 0), ManifestOrigin)
+if args.serve is not None:
+    print("SERVING=http://127.0.0.1:"+str(server.server_port), flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    sys.exit(0)
 thread = threading.Thread(target=server.serve_forever, daemon=True)
 thread.start()
 
