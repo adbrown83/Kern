@@ -28,6 +28,7 @@ body:has(> #kern-app .kern-studio){margin:0;}
   outline:2px solid var(--kern-ui-focus);outline-offset:3px;
 }
 .kern-studio :where(button,a,input,select,textarea,summary){font:inherit}
+.kern-studio .studio-skip:focus{position:fixed;top:.75rem;left:.75rem;z-index:1000;width:auto;height:auto;margin:0;clip:auto;overflow:visible;border:2px solid var(--kern-ui-focus);border-radius:.35rem}
 .kern-studio a{color:var(--kern-ui-primary)}
 .kern-studio a:hover{text-decoration-thickness:2px}
 .studio-nav-pane{
