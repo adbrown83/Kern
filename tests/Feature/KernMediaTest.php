@@ -85,4 +85,40 @@ final class KernMediaTest extends TestCase
         catch (ValidationException) {$this->assertTrue(true);}
         $this->assertSame(MediaRepository::MAX_ASSETS,DB::table('media_assets')->count());
     }
+    /** Actual stock-generated fixture controls remain revision-owned; no media row mutation. */
+    public function test_image_control_revisions_preserve_one_immutable_media_identity(): void
+    {
+        $repo=app(MediaRepository::class);
+        $processed=app(ImageProcessor::class)->process($this->png(640,320,0x276f93));
+        $asset=$repo->import($processed,'Shared raster','Suggested description',$this->actor())['item'];
+        $this->actingAs(\App\Models\User::query()->where('email','editor@kern.test')->firstOrFail());
+        $fixture=function(string $name) use($asset):string {
+            $body=file_get_contents(base_path('contracts/fixtures/kern-image-control-'.$name.'.html'));
+            $this->assertIsString($body);
+            $original='5f850cb9de1cb25c34561b1cafebe022fcea2b23299de8fc839aea189ddaf45e';
+            return str_replace(['/media/'.$original.'/'.$original.'.png','"id":42','wp-image-42'],[$asset['src'],'"id":'.$asset['id'],'wp-image-'.$asset['id']],$body);
+        };
+        $first=$fixture('widthCrop');$second=$fixture('cropContain');
+        $body=$first."\n\n".$second;
+        $created=$this->postJson('/api/v1/content',['type'=>'page','title'=>'Independent image uses','path'=>'/guard-image-controls-native','body'=>$body,'fields'=>[],'contract_version'=>1])->assertCreated()->assertJsonPath('draft.body',$body)->json();
+        $baselineMap=$repo->mapForBodies([$body]);$baselineBytes=$repo->bytesForMap($baselineMap);
+        $beforeRevisions=DB::table('content_revisions')->where('item_id',$created['id'])->count();
+        $next=$fixture('custom')."\n\n".$second;
+        $save=['title'=>$created['title'],'path'=>$created['path'],'body'=>$next,'fields'=>[],'seo'=>[],'contract_version'=>1,'base_revision_id'=>$created['draft']['id']];
+        $updated=$this->postJson('/api/v1/content/'.$created['id'].'/revisions',$save)->assertCreated()->assertJsonPath('draft.body',$next)->assertJsonPath('published_revision_id',null)->json();
+        $this->assertNotSame($created['draft']['id'],$updated['draft']['id']);
+        $this->assertSame($body,DB::table('content_revisions')->where('id',$created['draft']['id'])->value('body'));
+        $this->assertSame($next,DB::table('content_revisions')->where('id',$updated['draft']['id'])->value('body'));
+        $this->assertSame($beforeRevisions+1,DB::table('content_revisions')->where('item_id',$created['id'])->count());
+        $this->assertSame($baselineMap,$repo->mapForBodies([$next]));
+        $this->assertSame($baselineBytes,$repo->bytesForMap($repo->mapForBodies([$next])));
+        $this->assertSame($asset,$repo->show($asset['id']));
+        $this->assertSame(1,DB::table('media_assets')->count());
+        $save['base_revision_id']=$updated['draft']['id'];
+        $save['body']=str_replace('object-position:25% 75%','object-position:99% 99%',$next);
+        $this->assertNotSame($next,$save['body']);
+        $this->postJson('/api/v1/content/'.$created['id'].'/revisions',$save)->assertUnprocessable()->assertJsonValidationErrors('body');
+        $this->assertSame($updated['draft']['id'],DB::table('content_items')->where('id',$created['id'])->value('draft_revision_id'));
+        $this->assertSame($beforeRevisions+1,DB::table('content_revisions')->where('item_id',$created['id'])->count());
+    }
 }
