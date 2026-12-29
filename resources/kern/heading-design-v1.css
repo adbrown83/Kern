@@ -1,0 +1,12 @@
+/* Versioned native Heading preset aliases. No arbitrary author CSS.
+   Existing validated theme.json values remain authoritative. */
+.kern-content {
+  --wp--preset--spacing--1:var(--kern-space-1);
+  --wp--preset--spacing--2:var(--kern-space-2);
+  --wp--preset--spacing--3:var(--kern-space-3);
+  --wp--preset--spacing--4:var(--kern-space-4);
+}
+.kern-content .wp-block-heading.has-text-color {color:var(--kern-color-text)}
+.kern-content .wp-block-heading.has-background-color.has-text-color {color:var(--kern-color-background)}
+.kern-content .wp-block-heading.has-text-background-color.has-background {background-color:var(--kern-color-text)}
+.kern-content .wp-block-heading.has-background-background-color.has-background {background-color:var(--kern-color-background)}

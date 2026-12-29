@@ -344,3 +344,21 @@ body:has(> #kern-app .kern-studio){margin:0;}
 /* The verified site context switch belongs with the typed editor view actions. */
 .studio-editor-actions .studio-context-toggle:empty{display:none}
 @media(max-width:900px){.studio-editor-actions .studio-context-toggle>button{padding:.45rem .55rem;font-size:.8125rem}}
+
+/* Nested Heading Settings / Styles are secondary to the Block inspector tab.
+ * This only styles admin controls, not the theme or isolated site canvas. */
+.studio-block-inspector-content .kern-heading-style-tabs{display:flex;gap:.5rem;border-bottom:1px solid var(--kern-ui-line);margin:0 0 1rem}
+.studio-block-inspector-content .kern-heading-style-tabs [role=tab]{
+  flex:1;min-width:0;min-height:44px;padding:.5rem .35rem;border:0;border-bottom:2px solid transparent;
+  background:transparent;color:var(--kern-ui-muted);font:inherit;font-size:.875rem;font-weight:600;cursor:pointer
+}
+.studio-block-inspector-content .kern-heading-style-tabs [role=tab]:hover{background:var(--kern-ui-surface)}
+.studio-block-inspector-content .kern-heading-style-tabs [role=tab][aria-selected=true]{color:var(--kern-ui-primary);border-bottom-color:var(--kern-ui-primary)}
+.studio-block-inspector-content #kern-heading-styles-panel fieldset{min-width:0;border:0;padding:.65rem 0 1rem;margin:0 0 .65rem;border-bottom:1px solid var(--kern-ui-line)}
+.studio-block-inspector-content #kern-heading-styles-panel fieldset legend{padding:0;font-weight:600;font-size:.875rem}
+.studio-block-inspector-content #kern-heading-styles-panel p,.studio-block-inspector-content #kern-heading-styles-panel small{color:var(--kern-ui-muted);font-size:.8125rem;line-height:1.5}
+.studio-block-inspector-content .kern-heading-spacing{min-width:0;margin:.85rem 0;padding-bottom:.85rem;border-bottom:1px solid var(--kern-ui-line)}
+.studio-block-inspector-content #kern-heading-styles-panel>button,.studio-block-inspector-content .kern-heading-spacing>button{
+  min-height:44px;padding:.5rem .7rem;background:var(--kern-ui-paper);color:var(--kern-ui-primary);border:1px solid var(--kern-ui-control-boundary);border-radius:.4rem;font:inherit;font-size:.8125rem;cursor:pointer
+}
+.studio-block-inspector-content #kern-heading-styles-panel>button:hover,.studio-block-inspector-content .kern-heading-spacing>button:hover{background:var(--kern-ui-surface)}

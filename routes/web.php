@@ -96,3 +96,4 @@ Route::get('/', fn () => redirect()->route('login'));
 Route::get('/assets/theme-{hash}.css', [KernPublicationController::class, 'theme'])->middleware('auth')->where('hash', '[a-f0-9]{64}');
 
 Route::get('/assets/kern-gallery-{hash}.css', [KernPublicationController::class, 'galleryStylesheet'])->middleware('auth')->where('hash', '[a-f0-9]{64}');
+Route::get('/assets/kern-heading-design-{hash}.css', [KernPublicationController::class, 'headingDesignStylesheet'])->middleware('auth')->where('hash', '[a-f0-9]{64}');

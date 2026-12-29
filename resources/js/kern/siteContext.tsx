@@ -1,4 +1,5 @@
 import React from 'react';
+import type {HeadingStyleTokens} from './headingDesignContract';
 import {fixtureImage} from './fixture';
 
 /** Only server-resolved, saved revision context. HTML is parsed in an inert
@@ -13,7 +14,8 @@ export type SiteEditorContext = {
   after_html: string;
   footer_html: string;
   stylesheet: ThemeEditorStylesheet;
-  block_styles?:{gallery:{version:1;path:string;sha256:string;bytes:string}};
+  style_tokens?:HeadingStyleTokens;
+  block_styles?:Partial<Record<'gallery'|'heading-design',{version:1;path:string;sha256:string;bytes:string}>>;
 };
 type Section = 'header_html' | 'before_html' | 'after_html' | 'footer_html';
 const sections:Section[]=['header_html','before_html','after_html','footer_html'];
@@ -98,10 +100,12 @@ export function protectedContext(value:SiteEditorContext|undefined):{sections:Re
 
 /** Separate trusted block stylesheet, frozen independently of theme CSS.
  * Compare exact bundled version bytes and content-addressed digest. */
-export async function verifiedGalleryStylesheet(value:unknown,bundled:string):Promise<boolean>{
+export async function verifiedCoreBlockStylesheet(key:'gallery'|'heading-design',value:unknown,bundled:string):Promise<boolean>{
   if(typeof value!=='object'||!value)return false;
   const record=value as Record<string,unknown>;
-  if(Object.keys(record).length!==4||record.version!==1||record.bytes!==bundled||typeof record.sha256!=='string'||!/^[0-9a-f]{64}$/.test(record.sha256)||record.path!=='/assets/kern-gallery-'+record.sha256+'.css')return false;
+  if(Object.keys(record).length!==4||record.version!==1||record.bytes!==bundled||typeof record.sha256!=='string'||!/^[0-9a-f]{64}$/.test(record.sha256)||record.path!=='/assets/kern-'+key+'-'+record.sha256+'.css')return false;
   const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(bundled)))).map(n=>n.toString(16).padStart(2,'0')).join('');
   return digest===record.sha256;
 }
+
+export const verifiedGalleryStylesheet=(value:unknown,bundled:string)=>verifiedCoreBlockStylesheet('gallery',value,bundled);

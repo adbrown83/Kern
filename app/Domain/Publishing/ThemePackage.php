@@ -214,6 +214,14 @@ final class ThemePackage
         return $theme['files']['theme.css']."\n.kern-content {\n".implode("\n",array_map(fn($k,$v)=>"  --kern-".$k.":".$v.";",array_keys($tokens),$tokens))."\n}\n";
     }
 
+    /** Authenticated editor uses exact names/values of the immutable theme presets. */
+    public static function editorTokens(array $theme): array
+    {
+        $theme=self::validate($theme);
+        $settings=self::decode($theme['theme_json'])['settings'];
+        return ['version'=>1,'palette'=>$settings['color']['palette'],'spacing'=>$settings['spacing']['spacingSizes']];
+    }
+
     /** Deliberate theme.json subset: existing shared token names; validate before CSS generation. */
     private static function tokens(array $data): array
     {

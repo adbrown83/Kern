@@ -52,7 +52,7 @@ final class SiteReleasePlanner
         $items = [];
         $seenIds = [];
         $seenRevisions = [];
-        $references=[];$bodies=[];$hasGallery=false;
+        $references=[];$bodies=[];$hasCoreStyles=false;
         $totalBytes = 0;
         foreach ($snapshot['items'] as $item) {
             if (!is_array($item)) {
@@ -117,7 +117,7 @@ final class SiteReleasePlanner
             }
             if ($snapshot['schema_version']===3) $references=array_merge($references,$this->renderer->mediaReferences($item['body']));
             $bodies[]=$item['body'];
-            if (BlockRenderer::hasGalleryMarker($item['body'])) $hasGallery=true;
+            if (BlockRenderer::hasGalleryMarker($item['body'])||BlockRenderer::hasHeadingDesignMarker($item['body'])) $hasCoreStyles=true;
             $item['seo'] = [
                 'title' => $seo['title'] ?? $item['title'],
                 'description' => $seo['description'] ?? null,
@@ -175,9 +175,9 @@ final class SiteReleasePlanner
             $redirects[$source] = ['status' => 301, 'location' => $destination];
         }
         ksort($redirects, SORT_STRING);
-        if ($hasGallery&&$snapshot['schema_version']!==3) $this->invalid('invalid_block_styles','Gallery requires a frozen v3 snapshot.');
-        if (!$hasGallery&&array_key_exists('block_styles',$snapshot)) $this->invalid('invalid_block_styles','A snapshot without Gallery must omit block styles.');
-        $styles=$hasGallery?BlockStyles::validate($snapshot['block_styles']??[],$bodies):[];
+        if ($hasCoreStyles&&$snapshot['schema_version']!==3) $this->invalid('invalid_block_styles','Core block styles require a frozen v3 snapshot.');
+        if (!$hasCoreStyles&&array_key_exists('block_styles',$snapshot)) $this->invalid('invalid_block_styles','A snapshot without selected core styles must omit block styles.');
+        $styles=$hasCoreStyles?BlockStyles::validate($snapshot['block_styles']??[],$bodies):[];
         return ['items' => $items, 'redirects' => $redirects, 'navigation' => $navigation, 'origin' => $origin, 'site_title' => $siteTitle, 'theme' => $snapshot['theme']??null,'media'=>$snapshot['schema_version']===3?MediaAssetPolicy::assertSelected($snapshot['media'],$references):null,'block_styles'=>$styles];
     }
 

@@ -588,13 +588,13 @@ final class StaticReleaseStore
             foreach ($manifest['asset_sha256'] as $path=>$hash) if (str_starts_with($path,'/media/')) throw new \RuntimeException('Registered media requires v3 metadata.');
         }
         $blockStyles=$manifest['block_styles']??[];
-        if (!is_array($blockStyles)||($blockStyles!==[]&&array_keys($blockStyles)!==['gallery'])) throw new \RuntimeException('Invalid core stylesheet manifest.');
-        foreach ($blockStyles as $record) {
+        if (!is_array($blockStyles)||!in_array(array_keys($blockStyles),[[],['gallery'],['heading-design'],['gallery','heading-design']],true)) throw new \RuntimeException('Invalid core stylesheet manifest.');
+        foreach ($blockStyles as $styleKey=>$record) {
             if (!is_array($record)||count($record)!==3||($record['version']??null)!==1||!is_string($record['sha256']??null)
-                ||!preg_match('/\A[a-f0-9]{64}\z/D',$record['sha256'])||($record['path']??null)!=='/assets/kern-gallery-'.$record['sha256'].'.css'
+                ||!preg_match('/\A[a-f0-9]{64}\z/D',$record['sha256'])||($record['path']??null)!=='/assets/kern-'.$styleKey.'-'.$record['sha256'].'.css'
                 ||($manifest['snapshot_schema_version']??null)!==3||($manifest['asset_sha256'][$record['path']]??null)!==$record['sha256']) throw new \RuntimeException('Core stylesheet asset and manifest disagree.');
         }
-        foreach ($manifest['asset_sha256'] as $path=>$digest) if (str_starts_with($path,'/assets/kern-gallery-')&&($blockStyles['gallery']['path']??null)!==$path) throw new \RuntimeException('Unexpected core stylesheet asset.');
+        foreach ($manifest['asset_sha256'] as $path=>$digest) foreach (['gallery','heading-design'] as $styleKey) if (str_starts_with($path,'/assets/kern-'.$styleKey.'-')&&($blockStyles[$styleKey]['path']??null)!==$path) throw new \RuntimeException('Unexpected core stylesheet asset.');
         sort($expected, SORT_STRING);
         $declared = array_keys($manifest['artifact_sha256']);
         sort($declared, SORT_STRING);

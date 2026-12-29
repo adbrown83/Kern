@@ -17,7 +17,8 @@ let checks=0;const ck=(label,ok)=>{assert(ok,label);checks++;console.log('PASS '
  const rail=()=>p.getByRole('complementary',{name:'Editing tools',exact:true});
  const inspector=()=>p.getByRole('complementary',{name:'Inspector',exact:true});
  const railTab=name=>rail().getByRole('tab',{name,exact:true});
- const inspectorTab=name=>inspector().getByRole('tab',{name,exact:true});
+ const inspectorTablist=()=>inspector().getByRole('tablist',{name:'Inspector panels',exact:true});
+ const inspectorTab=name=>inspectorTablist().getByRole('tab',{name,exact:true});
  const addButton=name=>p.getByRole('button',{name,exact:true});
  const savedText=()=>p.getByText('Draft saved. Not published.',{exact:false});
  const shots=E.FRAME_EDITOR_TOOLS_SCREENSHOTS;if(shots)fs.mkdirSync(shots,{recursive:true});
@@ -81,7 +82,7 @@ let checks=0;const ck=(label,ok)=>{assert(ok,label);checks++;console.log('PASS '
    if(await addButton('Inspector').getAttribute('aria-expanded')==='false')await activate(addButton('Inspector'),'Open inspector');
    await inspector().waitFor();const t=inspectorTab(tab);
    if(await t.getAttribute('aria-selected')!=='true'){
-     const chosen=inspector().getByRole('tab',{selected:true});await inView(chosen,'Selected inspector tab');await chosen.focus();await p.keyboard.press('ArrowRight');
+     const chosen=inspectorTablist().getByRole('tab',{selected:true});await inView(chosen,'Selected inspector tab');await chosen.focus();await p.keyboard.press('ArrowRight');
      await assertTabFocus(t,'inspector roving arrow switches and focuses '+tab);
    }
  }
