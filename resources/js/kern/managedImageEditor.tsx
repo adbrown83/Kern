@@ -5,7 +5,7 @@ import {store as coreStore} from '@wordpress/core-data';
 import {dispatch,useSelect} from '@wordpress/data';
 import {InspectorControls,store as blockEditorStore} from '@wordpress/block-editor';
 import {MediaPickerDialog,captureMediaFocus} from './MediaLibrary';
-import {readMediaItem,uploadMedia,suggestMediaTitle,type MediaItem} from './media';
+import {readMediaItem,uploadMedia,suggestMediaTitle,MediaApiError,type MediaItem} from './media';
 import {allowedImageURL,imageAttributeKeys,validImageAlt,isManagedImagePath,validImageCaption,validImagePresentation,imagePresentationKeys} from './imageContract';
 
 export const ManagedMediaContext=createContext<{enabled:boolean;notice:(message:string)=>void}>({enabled:false,notice:()=>{}});
@@ -19,15 +19,21 @@ function attachment(item:MediaItem){
     media_details:{width:item.width,height:item.height,sizes:{full:{source_url:item.src,width:item.width,height:item.height}}}};
 }
 type UploadRequest={filesList:ArrayLike<File>;multiple?:boolean;allowedTypes?:string[];onFileChange:(media:Record<string,unknown>[])=>void;onError:(message:string)=>void};
-export function managedMediaUpload(request:UploadRequest){
-  if(request.filesList.length!==1||request.multiple){request.onError('Choose one PNG, JPEG or WebP image.');return;}
+export function managedMediaUpload(request:UploadRequest,notice:(message:string)=>void=()=>{}){
+  notice('');
+  const fail=(message:string)=>{
+    const safe=message.replace(/[\x00-\x1f\x7f]/g,' ').slice(0,400).trim()||'Image upload could not be confirmed.';
+    request.onError(safe); // Native Image clears its temporary upload preview.
+    notice(safe); // Kern's standalone editor has no WordPress snackbar consumer.
+  };
+  if(request.filesList.length!==1||request.multiple){fail('Choose one PNG, JPEG or WebP image.');return;}
   const file=request.filesList[0];
-  if(!file||!['image/png','image/jpeg','image/webp'].includes(file.type)){request.onError('Choose a PNG, JPEG or WebP image.');return;}
+  if(!file||!['image/png','image/jpeg','image/webp'].includes(file.type)){fail('Choose a PNG, JPEG or WebP image.');return;}
   const input=typeof file.name==='string'?file:new File([file],'image.'+(file.type==='image/jpeg'?'jpg':file.type.split('/')[1]),{type:file.type});
   uploadMedia({file:input,title:suggestMediaTitle(input.name),default_alt:''}).then(({item})=>{
-    if(item.retired)throw new Error('That image has been retired. Choose another image.');
+    if(item.retired){fail('That image has been retired. Choose another image.');return;}
     request.onFileChange([selection(item)]);
-  }).catch(err=>request.onError(err instanceof Error?err.message:'Image upload could not be confirmed.'));
+  }).catch(err=>fail(err instanceof MediaApiError?(err.fieldErrors.file||err.message):'Image upload could not be confirmed.'));
 }
 type PickerProps={allowedTypes?:string[];multiple?:boolean|string;gallery?:boolean;value?:number|number[];onSelect:(item:MediaSelection)=>void;onClose?:()=>void;render:(args:{open:()=>void})=>ReactNode};
 function KernMediaUpload(props:PickerProps){

@@ -16,16 +16,18 @@ const item={id:42,title:'Kernel sample',default_alt:'A simple yellow kernel illu
  const browser=await chromium.launch({executablePath:process.env.QUILL_CHROMIUM_PATH||undefined,args:['--no-sandbox']});
  const ctx=await browser.newContext({viewport:{width:1440,height:1050}});
  const page=await ctx.newPage(),unexpected=[],errors=[],reads=[],uploads=[];
+ let limits={max_upload_bytes:8388608,max_dimension:4096,max_pixels:16777216};
  page.on('pageerror',e=>errors.push(e.message));
  page.on('request',r=>{const u=new URL(r.url());if((u.origin!==origin.origin&&!['data:','blob:','about:'].includes(u.protocol))||/\/wp(?:-json|-admin|\/v2)\/|kern-attachment-read/.test(u.pathname))unexpected.push(u.href)});
  await ctx.route('**/*',r=>{const u=new URL(r.request().url());return u.origin===origin.origin||['data:','blob:','about:'].includes(u.protocol)?r.continue():r.abort()});
  await ctx.route('**/api/v1/media**',r=>{
   const u=new URL(r.request().url());reads.push(u.pathname);
   if(r.request().method()==='POST'){
-   uploads.push({csrf:r.request().headers()['x-csrf-token'],multipart:r.request().headers()['content-type']});
+   uploads.push({precedingPath:reads.at(-2),csrf:r.request().headers()['x-csrf-token'],multipart:r.request().headers()['content-type']});
    return r.fulfill({status:200,json:item});
   }
-  return r.fulfill({json:u.pathname.endsWith('/42')?item:{items:[item],pagination:{page:1,per_page:25,total:1,last_page:1},capabilities:{can_upload:true,can_retire:true}}});
+  if(u.pathname.endsWith('/limits'))return r.fulfill({json:limits});
+  return r.fulfill({json:u.pathname.endsWith('/42')?item:{limits,items:[item],pagination:{page:1,per_page:25,total:1,last_page:1},capabilities:{can_upload:true,can_retire:true}}});
  });
  const canvas=page.frameLocator('iframe[name=editor-canvas]');
  const canonical=()=>page.locator('#canonical').inputValue();
@@ -93,9 +95,25 @@ const item={id:42,title:'Kernel sample',default_alt:'A simple yellow kernel illu
   await fileInput.setInputFiles(path.resolve(__dirname,'../../public/fixtures/kern-sample.png'));
   await canvas.locator('img[src^="/media/"]').waitFor();
   assert.equal(uploads.length,1,'one confirmed upload only');
+  assert.equal(uploads[0].precedingPath,'/api/v1/media/limits','native direct upload reads current site policy immediately before POST');
   assert.equal(uploads[0].csrf,'synthetic-loopback-test');assert.match(uploads[0].multipart,/multipart\/form-data/);
   assert.equal(await canonical(),fixture('base'));
-  check('Native Upload sends a single same-origin CSRF multipart request and uses verified deduplicated attachment');
+  check('Native Upload reads live site limits, sends a single same-origin CSRF multipart request and uses verified deduplicated attachment');
+  // Configure a stricter test-only byte ceiling than the genuine 303-byte
+  // PNG; native direct upload must not rely on stale cached hard defaults.
+  limits={...limits,max_upload_bytes:256};
+  await page.evaluate(()=>localStorage.removeItem('quill-phase2-fixture:managedImage'));
+  await page.reload();await page.evaluate(()=>{const meta=document.createElement('meta');meta.name='csrf-token';meta.content='synthetic-loopback-test';document.head.append(meta)});
+  const p3=canvas.locator('[data-type="core/paragraph"][contenteditable=true]');await p3.click();await page.keyboard.insertText('/image');await page.getByText('1 result found, use up and down arrow keys to navigate.',{exact:true}).waitFor();await page.keyboard.press('Enter');
+  await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/v1/media/limits')&&r.status()===200),canvas.locator('input[type=file]').first().setInputFiles(path.resolve(__dirname,'../../public/fixtures/kern-sample.png'))]);
+  // A rejected upload clears the native temporary preview, returns to the
+  // stock empty image placeholder, and never creates a persisted URL.
+  await canvas.getByRole('button',{name:'Media Library',exact:true}).waitFor();
+  await page.getByRole('status').filter({hasText:/Choose an image up to/}).waitFor();
+  assert.equal(uploads.length,1,'configured smaller ceiling rejects before another upload POST');
+  assert.equal(await canvas.locator('img[src^="/media/"]').count(),0);
+  assert.match(await status(),/Invalid/);
+  check('Native direct Upload visibly reports fresh lowered site byte limit without another multipart POST');
   assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
   check('External drop/paste block before network; no WordPress or third-party requests or browser errors');
   console.log(JSON.stringify({checks:checks.length,fixture:'native stock Image',mockMediaAPI:true,wordpressRequests:0,externalRequests:0}));

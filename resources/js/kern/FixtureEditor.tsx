@@ -55,8 +55,9 @@ export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady
   const hasContextOrStyle=!!siteContext||!!layoutStylesheet;
   const stylePending=hasContextOrStyle&&styleShape&&!checked;
   const styleIssue=hasContextOrStyle&&(!styleShape||(checked&&approvedStyle.css===null));
+  const [uploadNotice,setUploadNotice]=useState('');
   const allowedSettings=useMemo(()=>({...settings,allowedBlockTypes:[...allowedBlockTypes,...permittedLayoutBlocks({mode,layoutEntryId})],
-    ...(managedMedia&&!readOnly?{mediaUpload:managedMediaUpload,allowedMimeTypes:{png:'image/png',jpg:'image/jpeg',webp:'image/webp'},imageDefaultSize:'full',imageSizes:[{slug:'full',name:'Full size'}],imageEditing:false,__experimentalFeatures:{dimensions:{defaultAspectRatios:false,aspectRatios:{theme:managedImageRatios}}}}:{})}),[mode,layoutEntryId,managedMedia,readOnly]);
+    ...(managedMedia&&!readOnly?{mediaUpload:(request:Parameters<typeof managedMediaUpload>[0])=>managedMediaUpload(request,setUploadNotice),allowedMimeTypes:{png:'image/png',jpg:'image/jpeg',webp:'image/webp'},imageDefaultSize:'full',imageSizes:[{slug:'full',name:'Full size'}],imageEditing:false,__experimentalFeatures:{dimensions:{defaultAspectRatios:false,aspectRatios:{theme:managedImageRatios}}}}:{})}),[mode,layoutEntryId,managedMedia,readOnly]);
   // Intentionally read markup only as a mount input; parent remounts for a deliberate reopen.
   const [initial] = useState(() => inspectMarkup(initialMarkup,contract));
   const [blocks, setBlocks] = useState(initial.blocks);
@@ -100,7 +101,7 @@ export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady
     }
     const nextHistory=recordHistory(historyRef.current,body);
     if(nextHistory!==historyRef.current) {
-      historyRef.current=nextHistory;setHistory(nextHistory);
+      historyRef.current=nextHistory;setHistory(nextHistory);setUploadNotice('');
       onPersistentMarkupChange(body);
     }
   };
@@ -111,7 +112,7 @@ export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady
     historyRef.current=nextHistory;setHistory(nextHistory);
     setBlocks(snapshot.blocks);
     applyIssue(snapshot.blocks.length===0?'Add at least one block before saving.':null);
-    setPasteNotice('');
+    setPasteNotice('');setUploadNotice('');
     onPersistentMarkupChange(nextHistory.present);
   };
   const undo=()=>{
@@ -176,6 +177,7 @@ export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady
       </div>
       {issue&&<p role="alert">{issue} Finish the block or undo the change before saving.</p>}
       {pasteNotice&&<p role="status">{pasteNotice}</p>}
+      {uploadNotice&&<p role="status">{uploadNotice}</p>}
       {stylePending&&<p role="status">Checking saved layout style…</p>}
       {styleIssue&&<p role="status">The approved theme stylesheet could not be verified. Showing editable body with default styles; use the saved-revision preview to inspect the effective theme.</p>}
       {context.issue&&<p role="status">{context.issue}</p>}

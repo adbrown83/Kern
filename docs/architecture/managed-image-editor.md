@@ -105,3 +105,19 @@ margins for two uses of the same asset; selected public rendition paths
 must be in the immutable approved map. No generated release or raster is
 committed here. This is standalone real-browser/Press evidence; the
 integrated application gate remains separate.
+
+## Configured media limits and native upload error feedback
+
+The native stock Upload delegates to the same media upload adapter as
+the library, which reads the current site's configured upload limits
+before each POST. The native error callback still clears the temporary
+preview; Kern additionally displays the sanitized structured file error
+(or a fixed generic error) in its existing accessible editor status,
+because the standalone editor does not mount a WordPress snackbar list.
+The native test mock returns the required direct/list limits DTO. The
+actual browser verifies that current limits are read immediately before
+the successful multipart POST, then a lowered 256-byte site ceiling
+refuses the genuine 303-byte synthetic PNG before any additional POST,
+clears the temporary preview, and visibly states the configured ceiling.
+Seven managed-image and five native presentation groups passed with the
+paired configured-limits shared adapter.
