@@ -64,3 +64,15 @@ safe existing child dimensions are retained rather than rewritten.
 Actual 7-group native browser acceptance confirms selecting Contain
 changes the exact selected child's save bytes and computed object-fit,
 Cover restores, and other same-asset occurrences stay byte-identical.
+
+The approved independent block stylesheet must be imported with Vite's
+raw-text import, not its CSS inline transform: actual production-style
+builds minified the latter and caused an exact hash mismatch despite
+visual parity. The raw approved version now verifies the byte-identical
+content-addressed Gallery stylesheet in the actual iframe before enabling
+review. A paired actual public/native test passed 1,680 asserted style
+and relative geometry comparisons (five matched widths, three galleries,
+eight images/child figures, five captions), exact stylesheet bytes and
+hashes, public selected renditions, order, caption text and decorative
+semantics. Missing or tampered Gallery style on a saved Gallery preserves
+body and disables review. No public CSS hash or server contract changed.

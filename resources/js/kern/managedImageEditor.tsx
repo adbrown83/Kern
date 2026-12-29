@@ -230,7 +230,7 @@ export function ManagedImageContentControls(){
     <style>{`body:has(.kern-native-image-content-controls) [aria-label="Align block"],body:has(.kern-native-image-content-controls) [aria-label="Link"],body:has(.kern-native-image-content-controls:not(.has-managed-presentation)) [aria-label="Add caption"],body:has(.kern-native-image-content-controls:not(.has-managed-presentation)) [aria-label="Remove caption"],.kern-native-image-content-controls.is-gallery-child .components-tools-panel-item:has(button[aria-label="Fit"]){display:none!important}`}</style>
     <p>Image settings · describe this specific use or explicitly mark it decorative.</p>
     <InspectorControls.Slot group="content"/>
-    {presentation&&<><p>Presentation · crop is a per-use fit, not a change to the original image. Use pixel width and height or a preset aspect ratio. Focal point applies to this image only.</p><InspectorControls.Slot group="dimensions" label="Image presentation"/>
+    {presentation&&<><p>{selected.galleryChild?'Presentation · choose a preset aspect ratio and image fit; gallery columns determine width. Focal point applies only to this image.':'Presentation · crop is a per-use fit, not a change to the original image. Use pixel width and height or a preset aspect ratio. Focal point applies to this image only.'}</p><InspectorControls.Slot group="dimensions" label="Image presentation"/>
       {childFit&&<RadioControl label="Image fit" selected={selected.attrs.scale as string}
         options={[{label:'Cover',value:'cover'},{label:'Contain',value:'contain'}]}
         onChange={value=>{if(value==='cover'||value==='contain')updateBlockAttributes(selected.id,{scale:value});}}/>}

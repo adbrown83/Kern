@@ -11,7 +11,7 @@ export type {SiteEditorContext,ThemeEditorStylesheet} from './siteContext';
 import {ManagedMediaContext,ManagedImageContentControls,ManagedGalleryControls,managedMediaUpload} from './managedImageEditor';
 import {allowedImageURL,managedImageRatios} from './imageContract';
 import themeCss from '../../../themes/starter/theme.css?inline';
-import galleryCss from '../../../resources/kern/gallery-v1.css?inline';
+import galleryCss from '../../../resources/kern/gallery-v1.css?raw';
 
 export type FixtureEditorProps = LayoutContract & {
   siteContext?: SiteEditorContext;
