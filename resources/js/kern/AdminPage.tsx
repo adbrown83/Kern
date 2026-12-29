@@ -1,13 +1,14 @@
 // Admin chrome, not a second editor. The actual editor and
 // publish API are provided as adapters by Quill / Mill / Press.
-import React, {useCallback, useEffect, useReducer, useRef} from 'react';
+import React, {useCallback, useEffect, useReducer, useRef, useState} from 'react';
 import {
   initEditor,reducer,isDirty,canSave,canPreview,canPublish,captureSave,capturePublish
 } from './state.mjs';
 import type {PageRecord,PublishStatus,PublishSnapshot,SaveSnapshot} from './state.mjs';
 import './admin-shell.css';
 import {ContentFields,SeoFields} from './ContentFields';
-import {ContentNav} from './ContentDirectory';
+import {StudioShell,StudioIcon,ReviewDialog} from './StudioShell';
+import type {ContextReceipt,SiteEditorContext,SiteTheme} from './layouts';
 import {isContentRecord,extractFieldErrors,labelFor,listHref,validateFields} from './content';
 import type {ContentTypeDescriptor,FieldErrors} from './content';
 
@@ -16,12 +17,14 @@ type FixtureEditorProps = {
   onPersistentMarkupChange:(markup:string)=>void;
   onReady:()=>void;
   onInvalidBlocks:(invalid:boolean)=>void;
-  readOnly:boolean;
+  readOnly:boolean;siteContext?:SiteEditorContext;
 };
 type Props = {
   initialPage:PageRecord;
   canEdit:boolean;canPublish:boolean;
   contentType?:ContentTypeDescriptor;contentTypes?:ContentTypeDescriptor[];publishUnavailableReason?:string;
+  returnHref?:string;siteTheme?:SiteTheme;initialContext?:ContextReceipt;
+  loadContext?:(id:string,revisionId:string,signal:AbortSignal)=>Promise<ContextReceipt>;
   FixtureEditor:React.ComponentType<FixtureEditorProps>;
   saveRevision:(snapshot:SaveSnapshot,signal:AbortSignal)=>Promise<PageRecord>;
   // This adapter MUST verify status from the server, and return only after a
@@ -42,7 +45,7 @@ export async function saveViaLaravel(snapshot:SaveSnapshot,signal:AbortSignal):P
     body:JSON.stringify({
       title:snapshot.title,body:snapshot.body,contract_version:snapshot.contract_version,
       base_revision_id:snapshot.base_revision_id,
-      ...(snapshot.path!==undefined?{path:snapshot.path,fields:snapshot.fields,seo:snapshot.seo}:{})
+      ...(snapshot.path!==undefined?{path:snapshot.path,fields:snapshot.fields,seo:snapshot.seo,...(snapshot.template_id!==undefined?{template_id:snapshot.template_id}:{})}:{})
     })
   });
   if (response.status===409 || response.status===412)
@@ -72,6 +75,25 @@ export function AdminPage(props:Props) {
   const initialMarkup = useRef(props.initialPage.draft.body); // Never reset the editor after Save.
   const operation = useRef<AbortController|null>(null);
   const allowUnload = useRef(false);
+  const [inspectorOpen,setInspectorOpen]=useState(()=>window.matchMedia('(min-width: 769px)').matches);
+  const [reviewOpen,setReviewOpen]=useState(false);
+  const [context,setContext]=useState(props.initialContext);
+  const [contextLoading,setContextLoading]=useState(false);
+  const [contextError,setContextError]=useState(props.loadContext&&!props.initialContext?'The saved site context could not be loaded. Your body stays editable.':'');
+  const contextCtrl=useRef<AbortController|null>(null),contextRevision=useRef(s.page.draft.id);
+  const loadContextRef=useRef(props.loadContext);
+  async function refreshContext(revisionId=s.page.draft.id){
+    const load=loadContextRef.current;if(!load)return;
+    contextCtrl.current?.abort();const ctrl=new AbortController();contextCtrl.current=ctrl;
+    setContextLoading(true);setContextError('');setContext(undefined);
+    try{
+      const result=await load(s.page.id,revisionId,ctrl.signal);
+      if(!ctrl.signal.aborted)setContext(result);
+    }catch{if(!ctrl.signal.aborted)setContextError('The saved site context could not be loaded. Your body stays editable; the whole-site layout is unavailable.');}
+    finally{if(contextCtrl.current===ctrl){contextCtrl.current=null;setContextLoading(false);}}
+  }
+  useEffect(()=>{if(contextRevision.current!==s.page.draft.id){contextRevision.current=s.page.draft.id;void refreshContext(s.page.draft.id);}},[s.page.draft.id]);
+  useEffect(()=>()=>contextCtrl.current?.abort(),[]);
   const dirty = isDirty(s);
   const publicationBusy = ['requesting','pending'].includes(s.publication.kind);
   const savedButNotLive = s.page.draft.id !== s.page.published_revision_id;
@@ -79,7 +101,7 @@ export function AdminPage(props:Props) {
   const editable = s.page.capabilities?.can_edit??props.canEdit;
   const publishingAllowed = props.canPublish&&(s.page.capabilities?.can_publish??true);
   const allowSave = canSave(s,editable) && !publicationUnresolved;
-  const allowPublish = canPublish(s,publishingAllowed) && !publicationUnresolved;
+  const allowPublish = canPublish(s,publishingAllowed) && !publicationUnresolved&&(!props.loadContext||!!context&&!contextLoading);
   const allowPreview = canPreview(s);
   const onReady = useCallback(()=>dispatch({type:'editor_ready'}),[]);
   const onInvalid = useCallback((invalid:boolean)=>dispatch({type:'editor_invalid',invalid}),[]);
@@ -114,7 +136,7 @@ export function AdminPage(props:Props) {
   }
   async function publish() {
     if(!allowPublish||operation.current) return;
-    const ctrl=new AbortController(), snap=capturePublish(s,crypto.randomUUID());
+    const ctrl=new AbortController(), snap={...capturePublish(s,crypto.randomUUID()),...(context?{themeVersion:context.theme_version}:{})};
     operation.current=ctrl;
     dispatch({type:'publish_start',snapshot:snap});
     await performPublishRequest(snap,ctrl,props.publishRevision);
@@ -123,14 +145,14 @@ export function AdminPage(props:Props) {
     if (!props.reconcilePublication || !s.publication.token || !s.publication.revisionId || operation.current) return;
     const ctrl=new AbortController(); operation.current=ctrl;
     dispatch({type:'publish_check',token:s.publication.token});
-    await performPublishRequest({token:s.publication.token,pageId:s.page.id,revisionId:s.publication.revisionId},ctrl,props.reconcilePublication);
+    await performPublishRequest({token:s.publication.token,pageId:s.page.id,revisionId:s.publication.revisionId,themeVersion:s.publication.themeVersion},ctrl,props.reconcilePublication);
   }
   async function resumePublication() {
     if(!props.contentType||s.publication.kind!=='unknown'||!s.publication.token||
        s.publication.requestId!==s.publication.token||!s.publication.revisionId||operation.current)return;
     const ctrl=new AbortController();operation.current=ctrl;
     dispatch({type:'publish_check',token:s.publication.token});
-    await performPublishRequest({token:s.publication.token,pageId:s.page.id,revisionId:s.publication.revisionId},ctrl,props.publishRevision);
+    await performPublishRequest({token:s.publication.token,pageId:s.page.id,revisionId:s.publication.revisionId,themeVersion:s.publication.themeVersion},ctrl,props.publishRevision);
   }
   async function performPublishRequest(snap:PublishSnapshot,ctrl:AbortController,request:Props['publishRevision']) {
     let terminalConfirmed=false;
@@ -169,6 +191,86 @@ export function AdminPage(props:Props) {
     : 'This saved revision is live.';
   const FixtureEditor=props.FixtureEditor;
 
+  const statusRegion=<div className="kern-admin-status">
+    <p role="status" aria-live="polite" aria-atomic="true">{status}</p>
+    {s.error&&<div role="alert" className="kern-admin-error"><p>{s.error}</p>{s.fieldErrors.body&&<p>{s.fieldErrors.body}</p>}</div>}
+    {props.publishUnavailableReason&&<p className="kern-field-hint">{props.publishUnavailableReason}</p>}
+    {s.publication.kind==='unknown'&&props.reconcilePublication&&<button type="button" onClick={reconcilePublication} disabled={Boolean(operation.current)}>Check publication status</button>}
+    {props.contentType&&s.publication.kind==='unknown'&&s.publication.requestId===s.publication.token&&s.publication.revisionId&&
+      <><button type="button" onClick={resumePublication} disabled={Boolean(operation.current)}>Resume pending publication</button>
+      <p className="kern-field-hint">Resume uses original request <code>{s.publication.token}</code> with revision <code>{s.publication.revisionId}</code>, not newer drafts.</p></>}
+    {(s.save.kind==='conflict'||s.publication.kind==='stale')&&<button type="button" onClick={reloadDraft} disabled={publicationBusy||s.save.kind==='saving'}>Reload saved draft</button>}
+  </div>;
+  const previewUrl=props.previewHref(s.page.id,s.page.draft.id)+(context?'?theme_version='+encodeURIComponent(context.theme_version):'');
+  const bodyEditor=<section aria-label="Page content" className="studio-canvas-frame">
+    <FixtureEditor key={s.page.id} initialMarkup={initialMarkup.current}
+      onPersistentMarkupChange={onMarkup} onReady={onReady} onInvalidBlocks={onInvalid}
+      readOnly={!editable} siteContext={context?.context}/>
+  </section>;
+  if(props.contentType&&props.contentTypes){
+    const type=props.contentType.type;
+    const back=props.returnHref??listHref(type);
+    const templateOptions=s.page.allowed_template_ids??[];
+    const compatible=props.siteTheme?.manifest.templates.filter(t=>templateOptions.includes(t.id))??[];
+    const effective=context?.template_id;
+    const title=s.workingTitle.trim()||s.page.title;
+    return <StudioShell types={props.contentTypes} active={type} canViewLayouts={props.siteTheme?.capabilities.can_view_layouts}
+      mainId="main-editor" editor topbar={<>
+        <div className="studio-editor-heading"><p className="studio-breadcrumb"><span>Content</span><span aria-hidden="true">/</span><a href={back}>{labelFor[type].many}</a><span aria-hidden="true">/</span><strong>{title}</strong></p>
+          <div className="studio-compact-status" data-state={s.invalidBlocks||s.error||publicationUnresolved?'error':dirty||savedButNotLive?'draft':'live'}>{statusRegion}</div></div>
+        <div className="studio-editor-actions" aria-label="Editor actions">
+          {allowPreview?<a className="studio-button" href={previewUrl} target="_blank" rel="noopener noreferrer">
+            <StudioIcon name="external" size={15}/>Preview <span className="kern-sr-only">(opens saved revision in a new tab)</span></a>:<button className="studio-button" type="button" disabled title="Save draft before previewing.">Preview</button>}
+          <button type="button" className="studio-button" onClick={save} disabled={!allowSave} aria-busy={s.save.kind==='saving'}>Save draft</button>
+          {publishingAllowed&&<button className="kern-admin-primary" type="button" onClick={()=>setReviewOpen(true)} disabled={!allowPublish} aria-busy={publicationBusy}>Review changes</button>}
+        </div></>}>
+      <h1 className="kern-sr-only">Edit {labelFor[type].one.toLowerCase()}</h1>
+      <div className="studio-editor-subbar">
+        <a className="studio-button studio-secondary" href={back}><StudioIcon name="back" size={16}/>Back to {labelFor[type].many.toLowerCase()}</a>
+        <div className="studio-context-label"><span>Content mode</span>{context&&<small>Saved layout · {context.template_id} · theme {context.theme_version}</small>}</div>
+        <button className="studio-button studio-secondary" type="button" aria-expanded={inspectorOpen} aria-controls="studio-inspector" onClick={()=>setInspectorOpen(x=>!x)}>
+          <StudioIcon name="details"/>Details</button>
+      </div>
+      {(contextLoading||contextError)&&<div className="studio-context-notice">
+        {contextLoading?<p role="status">Loading the exact saved site context…</p>:<><p role="alert">{contextError}</p><button className="studio-button" type="button" onClick={()=>void refreshContext()}>Retry site context</button></>}
+      </div>}
+      <div className={'studio-editor-grid'+(inspectorOpen?'':' studio-inspector-collapsed')}>
+        <div className="studio-canvas-column">{bodyEditor}</div>
+        {inspectorOpen&&<aside className="studio-inspector" id="studio-inspector" aria-labelledby="studio-inspector-heading">
+          <h2 id="studio-inspector-heading">Details</h2>
+          <ContentFields descriptor={props.contentType} title={s.workingTitle} path={s.workingPath} fields={s.workingFields} errors={s.fieldErrors}
+            readOnly={!editable} pathReadOnly={['/','/404','/kern-fixture'].includes(s.page.path??'')}
+            onTitle={title=>dispatch({type:'edit_title',title})} onPath={path=>dispatch({type:'edit_path',path})}
+            onField={(name,value)=>dispatch({type:'edit_field',name,value})}/>
+          <SeoFields seo={s.workingSeo} errors={s.fieldErrors} readOnly={!editable} onChange={(name,value)=>dispatch({type:'edit_seo',name,value})}/>
+          <details className="studio-layout-choice" open>
+            <summary>Template</summary>
+            {compatible.length>0?<><label className="studio-field-label" htmlFor="studio-template">Compatible template</label>
+              <select id="studio-template" className="studio-select" value={s.workingTemplateId??''} disabled={!editable}
+                onChange={e=>dispatch({type:'edit_template',id:e.currentTarget.value||null})} aria-invalid={!!s.fieldErrors.template_id}>
+                <option value="">Theme default{effective?' · '+effective:''}</option>
+                {s.workingTemplateId&&!compatible.some(t=>t.id===s.workingTemplateId)&&<option value={s.workingTemplateId} disabled>{s.workingTemplateId} (unavailable)</option>}
+                {compatible.map(t=><option key={t.id} value={t.id}>{t.id.replace(/[-_]+/g,' ').replace(/^./,c=>c.toUpperCase())}</option>)}
+              </select>
+              {s.fieldErrors.template_id&&<p className="studio-error-text">{s.fieldErrors.template_id}</p>}
+              <p className="kern-field-hint">The canvas displays the saved layout until changes are saved.</p></>:
+              <p className="kern-field-hint">{effective?'Saved template: '+effective:'The theme determines the compatible template.'}</p>}
+            {props.siteTheme?.capabilities.can_view_layouts&&<a className="studio-layout-link" href="/admin/layouts">Manage shared layouts</a>}
+          </details>
+          <details className="studio-layout-choice"><summary>Revision information</summary>
+            <p className="kern-admin-meta">Saved revision: <code>{s.page.draft.id}</code></p>
+            <p className="kern-admin-meta">Live revision: <code>{s.page.published_revision_id??'None yet'}</code></p>
+          </details>
+        </aside>}
+      </div>
+      {reviewOpen&&<ReviewDialog title="Review changes" onClose={()=>setReviewOpen(false)} actions={<><button className="studio-button" onClick={()=>setReviewOpen(false)}>Cancel</button><button type="button" className="kern-admin-primary" disabled={!allowPublish} onClick={()=>{setReviewOpen(false);void publish();}}>Publish</button></>}>
+        <p>Publish the exact saved revision below. Other unpublished drafts and layout overrides will not be selected.</p>
+        <ul className="studio-review-list"><li><strong>{s.page.title}</strong><small>{s.page.path} · revision {s.page.draft.id}</small></li></ul>
+        {context&&<p className="studio-status-text">Saved layout {context.template_id} · theme {context.theme_version}</p>}
+      </ReviewDialog>}
+    </StudioShell>;
+  }
+
   return <div className="kern-admin">
     <a className="kern-admin-skip" href="#main-editor">Skip to editor</a>
     <header className="kern-admin-header">
@@ -183,7 +285,7 @@ export function AdminPage(props:Props) {
       </div>
     </header>
     <main id="main-editor" className="kern-admin-main" tabIndex={-1}>
-      {props.contentType&&props.contentTypes&&<ContentNav types={props.contentTypes} active={props.contentType.type}/>}
+
       {props.contentType&&<p><a href={listHref(props.contentType.type)}>Back to {labelFor[props.contentType.type].many.toLowerCase()}</a></p>}
       <h1>{props.contentType?'Edit '+labelFor[props.contentType.type].one.toLowerCase():'Edit fixture page'}</h1>
       <div className="kern-admin-status">

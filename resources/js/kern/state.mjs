@@ -16,7 +16,7 @@ export function seoEqual(a,b) {
 export function initEditor(page) {
   return {
     page, workingTitle: page.title, workingBody: page.draft.body,
-    workingPath: page.path ?? '', workingFields: {...(page.fields ?? {})}, workingSeo:normalizedSeo(page.seo),
+    workingPath: page.path ?? '', workingFields: {...(page.fields ?? {})}, workingSeo:normalizedSeo(page.seo),workingTemplateId:page.template_id??null,
     editorReady: false, invalidBlocks: false,
     save: { kind: 'idle' }, publication: page.latest_publication?.status === 'pending'
       ? {kind:'unknown',token:page.latest_publication.request_id,requestId:page.latest_publication.request_id,
@@ -28,7 +28,7 @@ export function initEditor(page) {
 
 export function isDirty(s) {
   return s.workingTitle !== s.page.title || s.workingBody !== s.page.draft.body
-    || (s.page.type !== undefined && (s.workingPath !== s.page.path || !fieldsEqual(s.workingFields,s.page.fields) || !seoEqual(s.workingSeo,s.page.seo)));
+    || (s.page.type !== undefined && (s.workingPath !== s.page.path || !fieldsEqual(s.workingFields,s.page.fields) || !seoEqual(s.workingSeo,s.page.seo)||s.workingTemplateId!==(s.page.template_id??null)));
 }
 export function canSave(s, capability) {
   return capability && s.editorReady && !s.invalidBlocks && isDirty(s)
@@ -47,7 +47,7 @@ export function canPublish(s, capability) {
 export function captureSave(s, token) {
   return {token, pageId: s.page.id, title: s.workingTitle, body: s.workingBody,
     contract_version: 1, base_revision_id: s.page.draft.id,
-    ...(s.page.type !== undefined ? {path:s.workingPath,fields:{...s.workingFields},seo:{...s.workingSeo}} : {})};
+    ...(s.page.type !== undefined ? {path:s.workingPath,fields:{...s.workingFields},seo:{...s.workingSeo},...(s.page.template_id!==undefined?{template_id:s.workingTemplateId}:{})} : {})};
 }
 export function capturePublish(s, token) {
   return {token, pageId: s.page.id, revisionId: s.page.draft.id};
@@ -60,6 +60,7 @@ export function reducer(s, e) {
     case 'edit_body': return {...s, workingBody: e.body};
     case 'edit_path': return {...s, workingPath: e.path};
     case 'edit_field': return {...s, workingFields:{...s.workingFields,[e.name]:e.value}};
+    case 'edit_template': return {...s,workingTemplateId:e.id};
     case 'edit_seo': return {...s, workingSeo:{...s.workingSeo,[e.name]:e.value}};
     case 'validation_errors': return {...s,error:'Review the highlighted fields before saving.',fieldErrors:e.fieldErrors};
     case 'save_start':
@@ -71,7 +72,7 @@ export function reducer(s, e) {
       if (p.id !== s.save.pageId || p.draft.id === s.save.base_revision_id ||
           p.draft.contract_version !== s.save.contract_version || p.title !== s.save.title ||
           p.draft.body !== s.save.body ||
-          (s.page.type !== undefined && (p.type !== s.page.type || p.path !== s.save.path || !fieldsEqual(p.fields,s.save.fields) || !seoEqual(p.seo,s.save.seo)))) {
+          (s.page.type !== undefined && (p.type !== s.page.type || p.path !== s.save.path || !fieldsEqual(p.fields,s.save.fields) || !seoEqual(p.seo,s.save.seo) || (s.save.template_id!==undefined&&(p.template_id??null)!==s.save.template_id)))) {
         return {...s, save:{kind:'conflict'}, error:'The saved response did not match this draft. Your current changes remain here. Reopen the saved version only when ready to discard your local changes.'};
       }
       return {...s, page:p, save:{kind:'saved'}, error:null, fieldErrors:{}};

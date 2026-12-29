@@ -121,3 +121,12 @@ test('checking or resuming a durable unknown request preserves exact token and r
   assert.equal(s.publication.revisionId,'r1');
   assert.equal(canPublish(s,true),false);
 });
+test('template choice is revision-owned and cannot be silently substituted',()=>{
+  let s=reducer(initEditor({...typed,template_id:null,draft:{...typed.draft,template_id:null}}),{type:'editor_ready'});
+  s=reducer(s,{type:'edit_template',id:'service-detail'});
+  assert.equal(isDirty(s),true);assert.equal(canPublish(s,true),false);
+  const snap=captureSave(s,'layout');assert.equal(snap.template_id,'service-detail');
+  s=reducer(s,{type:'save_start',snapshot:snap});
+  s=reducer(s,{type:'save_ok',token:'layout',page:{...typed,template_id:'page',draft:{...typed.draft,id:'r2',template_id:'page'}}});
+  assert.equal(s.save.kind,'conflict');assert.equal(s.workingTemplateId,'service-detail');
+});
