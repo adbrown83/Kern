@@ -64,7 +64,7 @@ if [[ "$MODE" == generic || "$MODE" == ui-generic || "$MODE" == media || "$MODE"
       export CACHE_STORE=database
       python3 tests/guard-media/generate-fixtures.py "$RUN/media-fixtures"
       export GUARD_MEDIA_FIXTURE_ROOT="$RUN/media-fixtures"
-      if [[ "$MODE" == media-limits || "$MODE" == ui-media-limits || "$MODE" == gallery || "$MODE" == ui-gallery ]]; then
+      if [[ "$MODE" == media-limits || "$MODE" == ui-media-limits ]]; then
         export KERN_MEDIA_MAX_UPLOAD_BYTES=100000 KERN_MEDIA_MAX_DIMENSION=800 KERN_MEDIA_MAX_PIXELS=300000
       elif [[ "$MODE" == media-limits-invalid ]]; then
         export GUARD_MEDIA_INVALID_LIMITS=1 KERN_MEDIA_MAX_UPLOAD_BYTES=invalid KERN_MEDIA_MAX_DIMENSION=800 KERN_MEDIA_MAX_PIXELS=300000
