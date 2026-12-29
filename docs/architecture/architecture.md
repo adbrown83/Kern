@@ -57,6 +57,10 @@ flowchart LR
 
 **Independent sites.** The target deployment is a standalone application, credentials, database identity, storage, release root and backup history per site. Multiple installations may share appropriate infrastructure without sharing a privilege boundary. A future optional management plane may observe health/version/release state and control reviewed rollout waves; it must not be required for public site operation or provide arbitrary remote execution. Ordinary deployment and monitoring tools precede any custom fleet dashboard.
 
+## Installation and first-run provisioning
+
+The approved future [secure installer](product-scope.md#6-secure-first-run-installer) provides a browser wizard and authorized CLI using a common idempotent service, infrastructure/security preflight, operator-generated short-lived single-use setup token, concurrency lock and explicit initial approved release. Web setup disabled by default, never a first-visitor claim; disable it after first administrator creation and use authorized CLI for recovery. Serve only Laravel's `public/` directory; private configuration and storage remain outside public reach. Normal installation stays Page/Article and five template roles, no demo data; only reviewed deployed optional modules are selectable. This is a pre-pilot requirement, not present implementation.
+
 ## Content, Gutenberg and themes
 
 - Use the supported Gutenberg serialized document (HTML with block-comment delimiters, attributes and nesting) as canonical content. Store the validated original bytes in immutable revisions. Derived parsed references, search text and safe output are not competing sources of truth. The PHP block parser separates structure; it is not an HTML sanitizer or permission check.
