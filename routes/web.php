@@ -9,15 +9,20 @@ use App\Http\Controllers\KernPublicationController;
 use App\Http\Controllers\KernSessionController;
 use App\Http\Controllers\KernMediaController;
 use App\Http\Controllers\KernUserController;
+use App\Http\Controllers\KernProfileController;
 use App\Http\Middleware\NoStore;
+use App\Http\Middleware\RequireCurrentCredential;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(NoStore::class)->group(function (): void {
     Route::get('/login', [KernSessionController::class, 'loginForm'])->name('login');
     Route::post('/login', [KernSessionController::class, 'login'])->middleware(['guest', 'throttle:8,1']);
-    Route::middleware('auth')->group(function (): void {
+    Route::middleware(['auth',RequireCurrentCredential::class])->group(function (): void {
         Route::post('/logout', [KernSessionController::class, 'logout'])->name('logout');
-        Route::get('/admin', fn () => view('kern.admin'))->name('kern.admin');
+        Route::get('/admin', fn () => auth()->user()->kern_role==='viewer' ? redirect()->route('kern.profile') : view('kern.admin'))->name('kern.admin');
+        Route::get('/admin/profile', fn () => view('kern.admin',['profileDirectory'=>true]))->name('kern.profile');
+        Route::get('/api/v1/profile', [KernProfileController::class,'show']);
+        Route::post('/api/v1/profile/password', [KernProfileController::class,'password']);
         Route::get('/admin/users', function () {
             \Illuminate\Support\Facades\Gate::authorize('kern.manage-users');
             return view('kern.admin',['usersDirectory'=>true]);
@@ -93,7 +98,7 @@ Route::middleware(NoStore::class)->group(function (): void {
 
 Route::get('/', fn () => redirect()->route('login'));
 
-Route::get('/assets/theme-{hash}.css', [KernPublicationController::class, 'theme'])->middleware('auth')->where('hash', '[a-f0-9]{64}');
+Route::get('/assets/theme-{hash}.css', [KernPublicationController::class, 'theme'])->middleware(['auth',RequireCurrentCredential::class])->where('hash', '[a-f0-9]{64}');
 
-Route::get('/assets/kern-gallery-{hash}.css', [KernPublicationController::class, 'galleryStylesheet'])->middleware('auth')->where('hash', '[a-f0-9]{64}');
-Route::get('/assets/kern-heading-design-{hash}.css', [KernPublicationController::class, 'headingDesignStylesheet'])->middleware('auth')->where('hash', '[a-f0-9]{64}');
+Route::get('/assets/kern-gallery-{hash}.css', [KernPublicationController::class, 'galleryStylesheet'])->middleware(['auth',RequireCurrentCredential::class])->where('hash', '[a-f0-9]{64}');
+Route::get('/assets/kern-heading-design-{hash}.css', [KernPublicationController::class, 'headingDesignStylesheet'])->middleware(['auth',RequireCurrentCredential::class])->where('hash', '[a-f0-9]{64}');

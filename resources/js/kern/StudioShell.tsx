@@ -3,6 +3,7 @@ import type {ContentTypeDescriptor} from './content';
 import type {ContentType} from './state.mjs';
 import {listHref} from './content';
 import './studio.css';
+import {AccountMenu} from './AccountMenu';
 
 type IconName='page'|'content'|'article'|'media'|'layout'|'search'|'chevron'|'back'|'more'|'external'|'menu'|'details'|'check'|'close'|'users';
 export function StudioIcon({name,size=18}:{name:IconName;size?:number}){
@@ -26,9 +27,9 @@ export function StudioIcon({name,size=18}:{name:IconName;size?:number}){
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>;
 }
 type EditorRail={open:boolean;onMount:(node:HTMLDivElement|null)=>void;onClose:()=>void};
-type Props={types:ContentTypeDescriptor[];active?:ContentType;layoutActive?:boolean;mediaActive?:boolean;usersActive?:boolean;canManageUsers?:boolean;canViewLayouts?:boolean;
+type Props={types:ContentTypeDescriptor[];active?:ContentType;layoutActive?:boolean;mediaActive?:boolean;usersActive?:boolean;canManageUsers?:boolean;canViewLayouts?:boolean;canViewContent?:boolean;
   onTypeChange?:(type:ContentType)=>void;topbar:React.ReactNode;children:React.ReactNode;mainId?:string;editor?:boolean;editorRail?:EditorRail};
-export function StudioShell({types,active,layoutActive,mediaActive,usersActive,canManageUsers,canViewLayouts,onTypeChange,topbar,children,mainId='main-content',editor,editorRail}:Props){
+export function StudioShell({types,active,layoutActive,mediaActive,usersActive,canManageUsers,canViewLayouts,canViewContent=true,onTypeChange,topbar,children,mainId='main-content',editor,editorRail}:Props){
   const [navOpen,setNavOpen]=useState(false);
   const toggle=useRef<HTMLButtonElement>(null);
   const firstLink=useRef<HTMLElement|null>(null);
@@ -52,7 +53,7 @@ export function StudioShell({types,active,layoutActive,mediaActive,usersActive,c
   // directory navigation. The portal mount remains stable when collapsed.
   if(editorRail)return <div ref={railShell} className={'kern-admin kern-studio studio-editor-mode studio-editor-rail-mode'+(editorRail.open?'':' studio-editor-rail-collapsed')}>
     <a className="kern-admin-skip studio-skip" href={'#'+mainId}>Skip to editor</a>
-    <header ref={railTopbar} className="studio-topbar studio-editor-topbar">{topbar}</header>
+    <header ref={railTopbar} className="studio-topbar studio-editor-topbar"><div className="studio-topbar-content">{topbar}</div><AccountMenu/></header>
     <aside id="studio-editor-rail" className="studio-editor-rail" aria-label="Editing tools" hidden={!editorRail.open}
       onKeyDown={e=>{if(e.key==='Escape'&&!e.defaultPrevented&&window.matchMedia('(max-width:900px)').matches&&e.currentTarget.contains(e.target as Node)&&!(e.target as Element).closest('[role=menu],[role=dialog]')){e.preventDefault();editorRail.onClose();}}}>
       <div className="studio-editor-rail-heading"><h2 id="studio-editor-rail-heading" tabIndex={-1}>Editing tools</h2><button type="button" className="studio-icon-button" aria-label="Close editing tools" onClick={editorRail.onClose}><StudioIcon name="close"/></button></div>
@@ -63,10 +64,10 @@ export function StudioShell({types,active,layoutActive,mediaActive,usersActive,c
   return <div className={'kern-admin kern-studio'+(editor?' studio-editor-mode':'')}>
     <a className="kern-admin-skip studio-skip" href={'#'+mainId}>Skip to {editor?'editor':'content'}</a>
     <aside className={'studio-nav-pane'+(navOpen?' studio-nav-open':'')} aria-label="Site workspace">
-      <div className="studio-brand-line"><a className="studio-wordmark" href="/admin" aria-label="Kern Studio home">Kern<span className="studio-wordmark-dot" aria-hidden="true">.</span></a>
-        <button ref={toggle} type="button" className="studio-mobile-nav studio-icon-button" aria-controls="studio-nav-items" aria-expanded={navOpen}
-          aria-label={navOpen?'Close navigation':'Open navigation'} onClick={()=>setNavOpen(x=>!x)}><StudioIcon name={navOpen?'close':'menu'}/></button></div>
-      <div id="studio-nav-items" ref={nav}>
+      <div className="studio-brand-line"><a className="studio-wordmark" href={canViewContent?"/admin":"/admin/profile"} aria-label="Kern Studio home">Kern<span className="studio-wordmark-dot" aria-hidden="true">.</span></a>
+        {canViewContent&&<button ref={toggle} type="button" className="studio-mobile-nav studio-icon-button" aria-controls="studio-nav-items" aria-expanded={navOpen}
+          aria-label={navOpen?'Close navigation':'Open navigation'} onClick={()=>setNavOpen(x=>!x)}><StudioIcon name={navOpen?'close':'menu'}/></button>}</div>
+      {canViewContent&&<div id="studio-nav-items" ref={nav}>
         <p className="studio-site-label">Site workspace</p>
         <p className="studio-nav-label">Content</p>
         <nav aria-label="Content types" className="studio-nav-links">
@@ -80,10 +81,10 @@ export function StudioShell({types,active,layoutActive,mediaActive,usersActive,c
           <nav aria-label="Website" className="studio-nav-links"><a href="/admin/layouts" aria-current={layoutActive?'page':undefined}><StudioIcon name="layout"/><span>Layouts</span></a></nav></>}
         {(canManageUsers??document.getElementById('kern-app')?.dataset.canManageUsers==='1')&&<><p className="studio-nav-label studio-nav-separator">Settings</p>
           <nav aria-label="Settings" className="studio-nav-links"><a href="/admin/users" aria-current={usersActive?'page':undefined}><StudioIcon name="users"/><span>Users</span></a></nav></>}
-      </div>
+      </div>}
     </aside>
     <div className="studio-workspace">
-      <header className="studio-topbar">{topbar}</header>
+      <header className="studio-topbar"><div className="studio-topbar-content">{topbar}</div><AccountMenu/></header>
       <main id={mainId} tabIndex={-1} className={editor?'studio-main studio-main-editor':'studio-main studio-main-directory'}>{children}</main>
     </div>
   </div>;

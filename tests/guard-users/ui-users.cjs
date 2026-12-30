@@ -67,13 +67,21 @@ const exact=['id','name','email','role','layout_edit','created_at'].sort();
   await p.getByLabel('Search users',{exact:true}).fill('GUARD-UI-USER-2@KERN.TEST');await activate(p.getByRole('button',{name:'Search',exact:true}));await row(p,users[1].email,'editor');ck('actual case-insensitive directory search returns exact record',await p.locator('table[aria-label=Users] tbody tr').count()===1);
   // Created users authenticate independently through the real login form.
   for(const a of users.slice(0,3)){
-    const s=await login(a.email,a.password);const response=await s.p.goto(admin.origin+'/admin/users',{waitUntil:'domcontentloaded'});
+    const s=await login(a.email,a.password);
+    ck('created '+a.role+' real login lands in permitted workspace',new URL(s.p.url()).pathname===(a.role==='viewer'?'/admin/profile':'/admin'));
+    const response=await s.p.goto(admin.origin+'/admin/users',{waitUntil:'domcontentloaded'});
     if(a.role==='publisher'){assert.equal(response.status(),200);await s.p.getByRole('heading',{name:'Users',exact:true}).waitFor();await s.p.getByRole('table',{name:'Users',exact:true}).waitFor();ck('created Publisher actual Users account access',await s.p.getByRole('button',{name:'Add user',exact:true}).isVisible());}
     else{ck('created '+a.role+' direct private Users page denied',response.status()===403);
       await s.p.goto(admin.origin+'/admin',{waitUntil:'domcontentloaded'});
       if(a.role==='viewer'){
-        await s.p.getByRole('alert').filter({hasText:'The saved content could not be opened. Sign in again or retry.'}).waitFor({timeout:30000});
-        ck('created Viewer normal workspace fails closed without user or content data',await s.p.getByRole('table').count()===0&&await s.p.getByRole('link',{name:'Users',exact:true}).count()===0);
+        await s.p.waitForURL(u=>u.pathname==='/admin/profile');
+        await s.p.getByRole('heading',{name:'My profile',exact:true}).waitFor({timeout:30000});
+        const own=s.p.getByRole('region',{name:'Account details',exact:true});await own.waitFor();
+        ck('created Viewer normal workspace redirects own profile only without user or content data',(await own.innerText()).includes(a.email)&&await s.p.getByRole('table').count()===0&&await s.p.getByRole('link',{name:'Users',exact:true}).count()===0&&await s.p.getByRole('navigation',{name:'Content types'}).count()===0);
+        const menu=s.p.getByRole('button',{name:'Account menu',exact:true});await activate(menu);
+        const logout=s.p.locator('#studio-account-options').getByRole('button',{name:'Log out',exact:true});await activate(logout);
+        await s.p.waitForURL(u=>u.pathname==='/login');
+        ck('created Viewer actual native account logout invalidates private profile',(await s.c.request.get(admin.origin+'/api/v1/profile',{headers:{accept:'application/json'},maxRedirects:0})).status()===401);
       }else{
         await s.p.getByRole('heading',{name:'Pages',exact:true}).waitFor({timeout:30000});
         ck('created Editor normal content workspace no Users navigation',await s.p.getByRole('navigation',{name:'Content types'}).count()===1&&await s.p.getByRole('link',{name:'Users',exact:true}).count()===0);

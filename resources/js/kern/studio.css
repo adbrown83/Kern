@@ -362,3 +362,41 @@ body:has(> #kern-app .kern-studio){margin:0;}
   min-height:44px;padding:.5rem .7rem;background:var(--kern-ui-paper);color:var(--kern-ui-primary);border:1px solid var(--kern-ui-control-boundary);border-radius:.4rem;font:inherit;font-size:.8125rem;cursor:pointer
 }
 .studio-block-inspector-content #kern-heading-styles-panel>button:hover,.studio-block-inspector-content .kern-heading-spacing>button:hover{background:var(--kern-ui-surface)}
+
+/* One account disclosure across Studio; preserve native editor action layout. */
+#kern-logout-fallback[hidden]{display:none!important}
+.studio-topbar-content{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.75rem;flex:1 1 0;min-width:0}
+.studio-topbar-content>.studio-editor-actions{min-width:0}
+.studio-account-menu{position:relative;align-self:flex-start;flex:0 0 auto;max-width:100%}
+.studio-account-toggle{display:flex;align-items:center;gap:.4rem;max-width:12rem;padding:.35rem .55rem}
+.studio-account-initials{display:grid;place-items:center;width:29px;height:29px;flex:none;border-radius:50%;font-size:.75rem;font-weight:650;background:var(--kern-ui-active);color:var(--kern-ui-primary)}
+.studio-account-name{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.studio-account-options[hidden]{display:none}
+.studio-account-options{position:absolute;right:0;top:100%;z-index:25;width:min(15rem,calc(100vw - 1.5rem));padding:.4rem;background:var(--kern-ui-paper);border:1px solid var(--kern-ui-control-boundary);border-radius:.5rem;box-shadow:0 5px 18px #1727201a}
+.studio-account-identity{display:grid;gap:.2rem;padding:.5rem .65rem;margin-bottom:.25rem;border-bottom:1px solid var(--kern-ui-line);overflow-wrap:anywhere}
+.studio-account-identity span{font-size:.8125rem;color:var(--kern-ui-muted)}
+.studio-account-options a,.studio-account-options button{
+  display:flex;align-items:center;text-align:left;min-height:44px;width:100%;padding:.55rem .65rem;
+  background:transparent;border:0;border-radius:.35rem;text-decoration:none;color:var(--kern-ui-ink);font:inherit;font-size:.875rem;cursor:pointer
+}
+.studio-account-options a:hover,.studio-account-options button:hover{background:var(--kern-ui-surface)}
+@media(max-width:768px){
+  .studio-topbar{align-items:flex-start;gap:.5rem}
+  .studio-topbar-content{gap:.5rem}
+  .studio-account-toggle{min-width:44px;max-width:44px;padding:.35rem;justify-content:center}
+  .studio-account-toggle>svg{display:none}
+  .studio-account-name{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+}
+
+.studio-profile-surface{max-width:58rem;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:1.5rem;align-items:start}
+.profile-details,.profile-password-form{background:var(--kern-ui-paper);border:1px solid var(--kern-ui-line);border-radius:.5rem;padding:1.25rem;min-width:0}
+.profile-details h2,.profile-password-form h2{font-size:1.125rem;font-weight:650;margin:0 0 .75rem}
+.profile-details dl{margin:0}
+.profile-details dt{font-size:.8125rem;font-weight:600;color:var(--kern-ui-muted);margin:.75rem 0 .2rem}
+.profile-details dd{margin:0;overflow-wrap:anywhere}
+.profile-password-form>p{font-size:.875rem;line-height:1.45;margin:.5rem 0 1rem}
+.profile-password-field{margin:.9rem 0}
+.profile-password-field .studio-input{width:100%}
+.profile-password-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.75rem;margin-top:1rem}
+@media(max-width:900px){.studio-profile-surface{grid-template-columns:minmax(0,1fr);gap:1rem}}
+@media(max-width:390px){.profile-details,.profile-password-form{padding:1rem}}
