@@ -16,17 +16,18 @@ final class BlockStyles
         if (!class_exists(\WP_Block_Parser::class,false)) {
             throw new \LogicException('Pinned Gutenberg PHP parser must be loaded explicitly.');
         }
-        $flags=['gallery'=>false,'heading-design'=>false];
+        $flags=['gallery'=>false,'heading-design'=>false,'paragraph-design'=>false];
         $walk=function(array $blocks) use (&$walk,&$flags): void {
             foreach ($blocks as $block) {
                 $name=$block['blockName']??null;
                 if ($name==='core/gallery') $flags['gallery']=true;
-                if ($name==='core/heading') {
+                if ($name==='core/heading'||$name==='core/paragraph') {
+                    $keyName=$name==='core/heading'?'heading-design':'paragraph-design';
                     $attrs=$block['attrs']??[];
                     if (is_array($attrs)) foreach (['textColor','backgroundColor','style'] as $key) {
                         // Conservative closure even for malformed authored values;
                         // the exact renderer is the separate authoritative grammar.
-                        if (array_key_exists($key,$attrs)) $flags['heading-design']=true;
+                        if (array_key_exists($key,$attrs)) $flags[$keyName]=true;
                     }
                 }
                 $walk($block['innerBlocks']??[]);
@@ -46,6 +47,11 @@ final class BlockStyles
         return self::flags($body)['heading-design'];
     }
 
+    public static function containsParagraphDesign(string $body): bool
+    {
+        return self::flags($body)['paragraph-design'];
+    }
+
     /** @return array{version:int,sha256:string,path:string,bytes:string} */
     public static function gallery(): array
     {
@@ -56,6 +62,12 @@ final class BlockStyles
     public static function headingDesign(): array
     {
         return self::approved('heading-design','heading-design-v1.css');
+    }
+
+    /** @return array{version:int,sha256:string,path:string,bytes:string} */
+    public static function paragraphDesign(): array
+    {
+        return self::approved('paragraph-design','paragraph-design-v1.css');
     }
 
     private static function approved(string $name,string $source): array
@@ -72,14 +84,15 @@ final class BlockStyles
     /** Exact deterministic closure of versioned core stylesheet bytes over selected bodies. */
     public static function forBodies(array $bodies): array
     {
-        $flags=['gallery'=>false,'heading-design'=>false];
+        $flags=['gallery'=>false,'heading-design'=>false,'paragraph-design'=>false];
         foreach ($bodies as $body) {
             foreach (self::flags($body) as $key=>$present) if ($present) $flags[$key]=true;
-            if ($flags['gallery']&&$flags['heading-design']) break;
+            if ($flags['gallery']&&$flags['heading-design']&&$flags['paragraph-design']) break;
         }
         $styles=[];
         if ($flags['gallery']) $styles['gallery']=self::gallery();
         if ($flags['heading-design']) $styles['heading-design']=self::headingDesign();
+        if ($flags['paragraph-design']) $styles['paragraph-design']=self::paragraphDesign();
         return $styles;
     }
 

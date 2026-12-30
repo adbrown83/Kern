@@ -198,6 +198,7 @@ final class KernContentController extends Controller
         }
         if ($data['path']==='/404') $data['seo']['noindex']=true;
         if (BlockStyles::containsHeadingDesign($data['body'])&&!app(ThemeRepository::class)->installed()) throw ValidationException::withMessages(['body'=>'Heading presentation requires an approved installed theme.']);
+        if (BlockStyles::containsParagraphDesign($data['body'])&&!app(ThemeRepository::class)->installed()) throw ValidationException::withMessages(['body'=>'Paragraph presentation requires an approved installed theme.']);
         $validator->validate($data['body']);
         return $data;
     }

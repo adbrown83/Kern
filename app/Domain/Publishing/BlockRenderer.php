@@ -100,7 +100,7 @@ final class BlockRenderer
         }
         $stylesheet = self::stylesheetPath($trustedThemeCss);
         $blockLinks='';
-        if ($blockStyles!==[]||self::hasGalleryMarker($canonicalBody)||self::hasHeadingDesignMarker($canonicalBody)) {
+        if ($blockStyles!==[]||self::hasGalleryMarker($canonicalBody)||self::hasHeadingDesignMarker($canonicalBody)||self::hasParagraphDesignMarker($canonicalBody)) {
             foreach (BlockStyles::validate($blockStyles,[$canonicalBody]) as $record) {
                 $blockLinks.='<link rel="stylesheet" href="'.$this->escape($record['path'])."\">\n";
             }
@@ -164,11 +164,21 @@ final class BlockRenderer
      */
     public static function hasHeadingDesignMarker(string $body): bool
     {
-        if (preg_match('~<!--[ \t\r\n]+wp:heading[ \t\r\n]+\{~',$body)!==1) return false;
+        return self::hasDesignMarker($body,'heading');
+    }
+
+    public static function hasParagraphDesignMarker(string $body): bool
+    {
+        return self::hasDesignMarker($body,'paragraph');
+    }
+
+    private static function hasDesignMarker(string $body,string $name): bool
+    {
+        if (preg_match('~<!--[ \t\r\n]+wp:'.$name.'[ \t\r\n]+\{~',$body)!==1) return false;
         if (!class_exists(\WP_Block_Parser::class,false)) throw new \LogicException('Pinned Gutenberg PHP parser must be loaded explicitly.');
-        $walk=function(array $blocks) use (&$walk):bool {
+        $walk=function(array $blocks) use (&$walk,$name):bool {
             foreach ($blocks as $block) {
-                if (($block['blockName']??null)==='core/heading'&&array_intersect(['textColor','backgroundColor','style'],array_keys($block['attrs']??[]))) return true;
+                if (($block['blockName']??null)==='core/'.$name&&array_intersect(['textColor','backgroundColor','style'],array_keys($block['attrs']??[]))) return true;
                 if ($walk($block['innerBlocks']??[])) return true;
             }
             return false;
@@ -295,11 +305,12 @@ final class BlockRenderer
 
         switch ($name) {
             case 'core/paragraph':
-                $this->onlyKeys($attrs, []);
-                if (!preg_match('/\A\s*<p>(.*)<\/p>\s*\z/sD', $html, $m)) {
-                    $this->invalid('invalid_markup', 'Unexpected paragraph markup.');
+                $this->onlyKeys($attrs, ['textColor','backgroundColor','style']);
+                $opening=$this->designOpening('p',[],$attrs);
+                if (!preg_match('~\A\s*'.preg_quote($opening,'~').'(.*)</p>\s*\z~sD', $html, $m)) {
+                    $this->invalid('invalid_markup', 'Paragraph markup must match approved design tokens.');
                 }
-                return '<p>'.$this->renderRichText($m[1])."</p>\n";
+                return $opening.$this->renderRichText($m[1])."</p>\n";
 
             case 'core/heading':
                 $this->onlyKeys($attrs, ['level','textColor','backgroundColor','style']);
@@ -307,7 +318,7 @@ final class BlockRenderer
                 if (!is_int($level) || $level < 1 || $level > 6) {
                     $this->invalid('invalid_attributes', 'Heading level must be an integer from 1 to 6.');
                 }
-                $opening=$this->headingOpening($level,$attrs);
+                $opening=$this->designOpening('h'.$level,['wp-block-heading'],$attrs);
                 if (!preg_match('~\A\s*'.preg_quote($opening,'~').'(.*)</h'.$level.'>\s*\z~sD', $html, $m)) {
                     $this->invalid('invalid_markup', 'Heading markup must match its level and approved design tokens.');
                 }
@@ -419,41 +430,43 @@ final class BlockRenderer
         }
     }
 
-    /** Recompose the pinned stock Heading save() shape from finite presets.
+    /** Recompose pinned stock Heading/Paragraph save() shapes from finite presets.
      * Native class order and style order come from the actual serializer; raw CSS is never emitted.
      */
-    private function headingOpening(int $level,array $attrs): string
+    private function designOpening(string $tag,array $classes,array $attrs): string
     {
-        $classes=['wp-block-heading'];
         foreach (['textColor','backgroundColor'] as $key) {
-            if (array_key_exists($key,$attrs)&&!in_array($attrs[$key],['text','background'],true)) $this->invalid('invalid_attributes','Heading color must use an approved theme palette token.');
+            if (array_key_exists($key,$attrs)&&!in_array($attrs[$key],['text','background'],true)) $this->invalid('invalid_attributes','Block color must use an approved theme palette token.');
         }
         if (isset($attrs['textColor'])) $classes[]='has-'.$attrs['textColor'].'-color';
         if (isset($attrs['backgroundColor'])) $classes[]='has-'.$attrs['backgroundColor'].'-background-color';
         if (isset($attrs['textColor'])) $classes[]='has-text-color';
         if (isset($attrs['backgroundColor'])) $classes[]='has-background';
-        $classes=array_values(array_unique($classes));
+        // Pinned stock Paragraph retains the duplicate text token for color-only
+        // attributes; a nonempty validated spacing style deduplicates it.
+        // Heading has always deduplicated. The style grammar below is authoritative.
+        if ($tag!=='p'||array_key_exists('style',$attrs)) $classes=array_values(array_unique($classes));
         $css=[];
         if (array_key_exists('style',$attrs)) {
             $style=$attrs['style'];
-            if (!is_array($style)||array_keys($style)!==['spacing']||!is_array($style['spacing'])||$style['spacing']===[]) $this->invalid('invalid_attributes','Heading design style requires nonempty approved spacing.');
+            if (!is_array($style)||array_keys($style)!==['spacing']||!is_array($style['spacing'])||$style['spacing']===[]) $this->invalid('invalid_attributes','Block design style requires nonempty approved spacing.');
             $spacing=$style['spacing'];
             $this->onlyKeys($spacing,['margin','padding']);
             foreach (['margin','padding'] as $property) {
                 if (!array_key_exists($property,$spacing)) continue;
                 $sides=$spacing[$property];
-                if (!is_array($sides)||$sides===[]) $this->invalid('invalid_attributes','Heading spacing requires at least one approved side.');
+                if (!is_array($sides)||$sides===[]) $this->invalid('invalid_attributes','Block spacing requires at least one approved side.');
                 $this->onlyKeys($sides,['top','right','bottom','left']);
                 foreach (['top','right','bottom','left'] as $side) {
                     if (!array_key_exists($side,$sides)) continue;
                     $value=$sides[$side];
                     if ($value==='0') {$css[]=$property.'-'.$side.':0'; continue;}
-                    if (!is_string($value)||!preg_match('/\Avar:preset\|spacing\|([1-4])\z/D',$value,$m)) $this->invalid('invalid_attributes','Heading spacing must use a theme preset or explicit None.');
+                    if (!is_string($value)||!preg_match('/\Avar:preset\|spacing\|([1-4])\z/D',$value,$m)) $this->invalid('invalid_attributes','Block spacing must use a theme preset or explicit None.');
                     $css[]=$property.'-'.$side.':var(--wp--preset--spacing--'.$m[1].')';
                 }
             }
         }
-        return '<h'.$level.' class="'.implode(' ',$classes).'"'.($css===[]?'':' style="'.implode(';',$css).'"').'>';
+        return '<'.$tag.($classes===[]?'':' class="'.implode(' ',$classes).'"').($css===[]?'':' style="'.implode(';',$css).'"').'>';
     }
 
     /** Native static Gallery: direct ordered registered Image children only. */

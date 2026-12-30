@@ -43,6 +43,7 @@ final class KernPageController extends Controller
             throw ValidationException::withMessages(['title' => 'Title must be at most 250 UTF-8 bytes and contain no control characters.']);
         }
         if (BlockStyles::containsHeadingDesign($data['body'])) throw ValidationException::withMessages(['body'=>'Heading presentation is supported only in the themed content editor.']);
+        if (BlockStyles::containsParagraphDesign($data['body'])) throw ValidationException::withMessages(['body'=>'Paragraph presentation is supported only in the themed content editor.']);
         $validator->validate($data['body']);
 
         return DB::transaction(function () use ($page, $request, $data): JsonResponse {

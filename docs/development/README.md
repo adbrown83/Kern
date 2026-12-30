@@ -1,9 +1,13 @@
 # Kern
 Laravel Gutenberg CMS
 
+## Bounded native Paragraph design presets
+
+Ordinary content Paragraph blocks now share the approved two-color/four-spacing token boundary, with independently authored physical-side margin/padding, native None and Reset, and actual selected Block inspector controls. Canonical Paragraph color-only class duplication versus spacing deduplication is derived from exact pinned native fixtures, not arbitrary markup. The separate frozen Paragraph stylesheet preserves existing Heading/Gallery/theme bytes and is included only for explicitly selected dependent routes. See [Paragraph design contract and acceptance](../architecture/paragraph-design-contract.md). This does not expose arbitrary colors/CSS, typography, drop caps, layout or other block styles.
+
 ## Bounded native Heading design presets
 
-Ordinary content Heading blocks now offer a real selected Block inspector Styles panel for the existing approved two theme palette colors and four spacing presets, with native None/Reset. Margin and padding are independently revision-owned per physical side; other Heading occurrences inherit or retain their own settings. Exact selected core stylesheets are frozen separately without changing older theme or Gallery bytes. Actual Heading acceptance passed 504 HTTP and 29 browser checks, 31 native tests / 805 assertions and 93 pure renderer checks; see [Heading design contract and evidence](../architecture/heading-design-contract.md). This is not arbitrary color/CSS authoring or Paragraph, layout or other block styles.
+Ordinary content Heading blocks now offer a real selected Block inspector Styles panel for the existing approved two theme palette colors and four spacing presets, with native None/Reset. Margin and padding are independently revision-owned per physical side; other Heading occurrences inherit or retain their own settings. Exact selected core stylesheets are frozen separately without changing older theme or Gallery bytes. Actual Heading acceptance passed 504 HTTP and 29 browser checks, 31 native tests / 805 assertions and 93 pure renderer checks; see [Heading design contract and evidence](../architecture/heading-design-contract.md). This Heading milestone did not implement Paragraph, layout or other block styles.
 
 ## Publisher-only user management
 

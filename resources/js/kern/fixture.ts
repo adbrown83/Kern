@@ -158,7 +158,7 @@ function blockIssue(block: Block, parent: string|undefined, contract:LayoutContr
   let supported = false;
   switch (name) {
     case 'core/paragraph':
-      supported=only(a,['content','dropCap']) && (a.dropCap===undefined||a.dropCap===false) && inline(a.content) && leaf(); break;
+      supported=only(a,['content','dropCap',...(contract.mode==='content'&&contract.paragraphDesign===true?headingDesignKeys:[])]) && validHeadingDesign(a) && (a.dropCap===undefined||a.dropCap===false) && inline(a.content) && leaf(); break;
     case 'core/heading':
       supported=only(a,['content','level',...(contract.mode==='content'&&contract.headingDesign===true?headingDesignKeys:[])]) && validHeadingDesign(a) && Number.isInteger(a.level??2) && Number(a.level??2)>=1 && Number(a.level??2)<=6 && inline(a.content) && leaf(); break;
     case 'core/image':
@@ -259,7 +259,7 @@ export function inspectMarkup(markup: string, contract:LayoutContract = {}) {
 // Review warnings only describe a verified exact saved revision; a parser
 // recovery or dirty editor state never substitutes for the selected body.
 export function savedMissingManagedImageAltCount(markup:string):number{
-  const contract:LayoutContract={mode:'content',managedMedia:true,headingDesign:true};
+  const contract:LayoutContract={mode:'content',managedMedia:true,headingDesign:true,paragraphDesign:true};
   const inspected=inspectMarkup(markup,contract);
   return inspected.isValid?missingManagedImageAltCount(inspected.blocks,contract):0;
 }
@@ -288,5 +288,11 @@ export function partFixtureMarkup() {
 export function savedNeedsHeadingDesignStyle(markup:string):boolean{
  initialize();
  const needs=(nodes:Block[]):boolean=>nodes.some(b=>(b.name==='core/heading'&&hasHeadingDesign(b.attributes))||needs(b.innerBlocks??[]));
+ try{return needs(parse(markup))}catch{return false}
+}
+
+export function savedNeedsParagraphDesignStyle(markup:string):boolean{
+ initialize();
+ const needs=(nodes:Block[]):boolean=>nodes.some(b=>(b.name==='core/paragraph'&&hasHeadingDesign(b.attributes))||needs(b.innerBlocks??[]));
  try{return needs(parse(markup))}catch{return false}
 }

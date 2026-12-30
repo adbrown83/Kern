@@ -117,7 +117,7 @@ final class SiteReleasePlanner
             }
             if ($snapshot['schema_version']===3) $references=array_merge($references,$this->renderer->mediaReferences($item['body']));
             $bodies[]=$item['body'];
-            if (BlockRenderer::hasGalleryMarker($item['body'])||BlockRenderer::hasHeadingDesignMarker($item['body'])) $hasCoreStyles=true;
+            if (BlockRenderer::hasGalleryMarker($item['body'])||BlockRenderer::hasHeadingDesignMarker($item['body'])||BlockRenderer::hasParagraphDesignMarker($item['body'])) $hasCoreStyles=true;
             $item['seo'] = [
                 'title' => $seo['title'] ?? $item['title'],
                 'description' => $seo['description'] ?? null,

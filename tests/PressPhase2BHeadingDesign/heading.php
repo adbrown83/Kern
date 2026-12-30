@@ -21,7 +21,7 @@ foreach(['base','reset','textDefault','textBackground','backgroundBackground','b
     check(trim($html)===trim($expected),'exact canonical native markup '.$name);
     check(BlockRenderer::hasHeadingDesignMarker($body)===!in_array($name,['base','reset'],true),'finite parsed style marker '.$name);
 }
-foreach(['arbitraryGradient','arbitrarySpacing','arbitraryTypography','emptySpacing','emptyStyle','group','paragraph','rgbaUnsupported','unknownToken','zeroPreset','zeroPx'] as $name) reject(fn()=>$blocks->render(fixture($fixtures,$name),[]),'actual unsupported native serializer '.$name);
+foreach(['arbitraryGradient','arbitrarySpacing','arbitraryTypography','emptySpacing','emptyStyle','group','rgbaUnsupported','unknownToken','zeroPreset','zeroPx'] as $name) reject(fn()=>$blocks->render(fixture($fixtures,$name),[]),'actual unsupported native serializer '.$name);
 check($base===fixture($fixtures,'reset')&&$blocks->render($base,[])==="<h2 class=\"wp-block-heading\">Independent heading</h2>\n",'Reset emits exact old unstyled Heading bytes');
 $edited=fixture($fixtures,'native-controls-edited');$reset=fixture($fixtures,'native-controls-reset');
 check(str_contains($blocks->render($edited,[]),'margin-bottom:0;padding-top:var(--wp--preset--spacing--2)')&&str_ends_with($blocks->render($edited,[]),"<h2 class=\"wp-block-heading\">Second heading</h2>\n"),'actual native user control edited fixture preserves explicit None and independent sibling');
