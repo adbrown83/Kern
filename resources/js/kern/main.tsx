@@ -5,6 +5,7 @@ import type { PageRecord } from './state.mjs';
 import { FixtureEditor } from './FixtureEditor';
 import {ContentList} from './ContentDirectory';
 import {UserDirectory} from './UserDirectory';
+import {ProfilePage} from './ProfilePage';
 import {MediaLibrary} from './MediaLibrary';
 import {clearStoredBasket} from './review-basket';
 import {LayoutEditor,LayoutList} from './LayoutStudio';
@@ -60,6 +61,13 @@ async function boot() {
   const version=versionRaw&&/^[0-9][a-z0-9.-]{0,39}$/i.test(versionRaw)?versionRaw:undefined;
   root.render(<p role="status">Loading content…</p>);
   try {
+    if(element.dataset.profileDirectory==='1'){
+      const canViewContent=element.dataset.canViewContent==='1';
+      // Viewer may access their own profile without reading any CMS API.
+      const [types,theme]=canViewContent?await Promise.all([readContentTypes(),readSiteTheme().catch(()=>undefined)]):[[],undefined];
+      document.title='My profile · Kern Studio';
+      root.render(<ProfilePage types={types} canViewContent={canViewContent} canViewLayouts={theme?.capabilities.can_view_layouts}/>);return;
+    }
     if(element.dataset.usersDirectory==='1'){
       if(element.dataset.canManageUsers!=='1')throw new Error('User management access unavailable.');
       const [types,theme]=await Promise.all([readContentTypes(),readSiteTheme().catch(()=>undefined)]);
