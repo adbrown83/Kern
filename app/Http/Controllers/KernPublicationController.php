@@ -75,6 +75,18 @@ final class KernPublicationController extends Controller
         ]);
     }
 
+    /** Same authenticated, content-addressed approved version as public artifacts. */
+    public function paragraphDesignStylesheet(string $hash): Response
+    {
+        $style=BlockStyles::paragraphDesign();
+        abort_unless(hash_equals($style['sha256'],$hash),404);
+        return response($style['bytes'],200,[
+            'Content-Type'=>'text/css; charset=UTF-8',
+            'Cache-Control'=>'public, max-age=31536000, immutable',
+            'X-Content-Type-Options'=>'nosniff',
+        ]);
+    }
+
     public function theme(string $hash): Response
     {
         $css = $this->publication->themeCss();

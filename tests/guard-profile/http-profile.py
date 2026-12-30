@@ -83,7 +83,7 @@ def primary(admin,public):
         return replays
     context=h.result_json(first.request(C+'/'+home['id']+'/context?revision_id='+home['draft']['id']),200,'actual approved theme for credential route test')['context']
     css_paths=[context['stylesheet']['path']]
-    for key in ('gallery','heading-design'):
+    for key in ('gallery','heading-design','paragraph-design'):
         css=HERE.parent.parent/'resources/kern'/(key+'-v1.css')
         css_paths.append('/assets/kern-'+key+'-'+h.digest(css.read_bytes())+'.css')
     private_asset=m.created(editor,'primary.png','Guard private credential test image')

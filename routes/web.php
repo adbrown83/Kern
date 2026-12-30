@@ -102,3 +102,4 @@ Route::get('/assets/theme-{hash}.css', [KernPublicationController::class, 'theme
 
 Route::get('/assets/kern-gallery-{hash}.css', [KernPublicationController::class, 'galleryStylesheet'])->middleware(['auth',RequireCurrentCredential::class])->where('hash', '[a-f0-9]{64}');
 Route::get('/assets/kern-heading-design-{hash}.css', [KernPublicationController::class, 'headingDesignStylesheet'])->middleware(['auth',RequireCurrentCredential::class])->where('hash', '[a-f0-9]{64}');
+Route::get('/assets/kern-paragraph-design-{hash}.css', [KernPublicationController::class, 'paragraphDesignStylesheet'])->middleware(['auth',RequireCurrentCredential::class])->where('hash', '[a-f0-9]{64}');

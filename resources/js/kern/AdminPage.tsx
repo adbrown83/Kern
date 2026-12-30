@@ -11,14 +11,14 @@ import {StudioShell,StudioIcon,ReviewDialog} from './StudioShell';
 import type {ContextReceipt,SiteEditorContext,SiteTheme} from './layouts';
 import {isContentRecord,extractFieldErrors,listHref,validateFields} from './content';
 import type {ContentTypeDescriptor,FieldErrors} from './content';
-import {savedMissingManagedImageAltCount,savedNeedsHeadingDesignStyle} from './fixture';
+import {savedMissingManagedImageAltCount,savedNeedsHeadingDesignStyle,savedNeedsParagraphDesignStyle} from './fixture';
 
 type FixtureEditorProps = {
   initialMarkup:string;
   onPersistentMarkupChange:(markup:string)=>void;
   onReady:()=>void;
   onInvalidBlocks:(invalid:boolean)=>void;
-  readOnly:boolean;siteContext?:SiteEditorContext;onContextValidity?:(valid:boolean)=>void;enableManagedMedia?:boolean;expectsGalleryStyle?:boolean;enableHeadingDesign?:boolean;expectsHeadingDesignStyle?:boolean;editorRailTarget?:HTMLElement|null;editorInspectorTarget?:HTMLElement|null;editorContextToggleTarget?:HTMLElement|null;onEditorRailInsert?:()=>void;onEditorRailClose?:()=>void;onEditorInspectorOpen?:()=>void;onEditorSelectionChange?:(id:string|null)=>void;
+  readOnly:boolean;siteContext?:SiteEditorContext;onContextValidity?:(valid:boolean)=>void;enableManagedMedia?:boolean;expectsGalleryStyle?:boolean;enableHeadingDesign?:boolean;expectsHeadingDesignStyle?:boolean;enableParagraphDesign?:boolean;expectsParagraphDesignStyle?:boolean;editorRailTarget?:HTMLElement|null;editorInspectorTarget?:HTMLElement|null;editorContextToggleTarget?:HTMLElement|null;onEditorRailInsert?:()=>void;onEditorRailClose?:()=>void;onEditorInspectorOpen?:()=>void;onEditorSelectionChange?:(id:string|null)=>void;
 };
 type Props = {
   initialPage:PageRecord;
@@ -256,7 +256,7 @@ export function AdminPage(props:Props) {
     <FixtureEditor key={s.page.id} initialMarkup={initialMarkup.current}
       onPersistentMarkupChange={onMarkup} onReady={onReady} onInvalidBlocks={onInvalid}
       readOnly={!editable} siteContext={context?.context} onContextValidity={setContextVerified} enableManagedMedia={!!props.contentType} expectsGalleryStyle={/<!-- wp:gallery(?:\s|-->)/.test(s.page.draft.body)}
-      enableHeadingDesign={!!props.contentType} expectsHeadingDesignStyle={!!props.contentType&&savedNeedsHeadingDesignStyle(s.page.draft.body)}
+      enableHeadingDesign={!!props.contentType} expectsHeadingDesignStyle={!!props.contentType&&savedNeedsHeadingDesignStyle(s.page.draft.body)} enableParagraphDesign={!!props.contentType} expectsParagraphDesignStyle={!!props.contentType&&savedNeedsParagraphDesignStyle(s.page.draft.body)}
       editorRailTarget={props.contentType&&props.contentTypes?editorRailTarget:undefined}
       editorInspectorTarget={props.contentType&&props.contentTypes?editorInspectorTarget:undefined}
       editorContextToggleTarget={props.contentType&&props.contentTypes?editorContextToggleTarget:undefined}

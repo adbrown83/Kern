@@ -4,7 +4,7 @@ import { BlockCanvas, BlockEditorProvider, BlockList, Inserter, __experimentalLi
 import { useSelect, useDispatch } from '@wordpress/data';
 import { SlotFillProvider, SelectControl } from '@wordpress/components';
 import { createBlock, getBlockType, parse, serialize } from '@wordpress/blocks';
-import { allowedBlockTypes, compatibilityIssue, missingManagedImageAltCount, inspectMarkup, emptyParagraphMarkup, savedNeedsHeadingDesignStyle } from './fixture';
+import { allowedBlockTypes, compatibilityIssue, missingManagedImageAltCount, inspectMarkup, emptyParagraphMarkup, savedNeedsHeadingDesignStyle, savedNeedsParagraphDesignStyle } from './fixture';
 import { createHistory, recordHistory, undoHistory, redoHistory } from './editorHistory';
 import type { EditorHistory } from './editorHistory';
 import { LayoutContractContext, permittedLayoutBlocks, type LayoutContract } from './layoutBlocks';
@@ -15,6 +15,7 @@ import {allowedImageURL,managedImageRatios} from './imageContract';
 import themeCss from '../../../themes/starter/theme.css?inline';
 import {HeadingDesignControls} from './HeadingDesignControls';
 import {verifiedHeadingStyleTokens,type HeadingStyleTokens} from './headingDesignContract';
+import paragraphCss from '../../../resources/kern/paragraph-design-v1.css?raw';
 import headingCss from '../../../resources/kern/heading-design-v1.css?raw';
 import galleryCss from '../../../resources/kern/gallery-v1.css?raw';
 
@@ -25,6 +26,8 @@ export type FixtureEditorProps = LayoutContract & {
   expectsGalleryStyle?: boolean;
   enableHeadingDesign?:boolean;
   expectsHeadingDesignStyle?:boolean;
+  enableParagraphDesign?:boolean;
+  expectsParagraphDesignStyle?:boolean;
   /** undefined retains inline tools for layout/legacy; null waits for typed shell mount. */
   editorRailTarget?: HTMLElement|null;
   onEditorRailInsert?: ()=>void;
@@ -57,7 +60,7 @@ const settings = {
 // experimental. Keep them behind this adapter; both docked portals share the
 // one BlockEditorProvider, native selection, history and canonical source. No
 // private store unlock, duplicate tree/editor or reimplemented block picker.
-function EditorTools({empty,managedMedia,headingDesign,headingTokens,siteContextControl,siteContextAvailable,showSiteContext,onToggleSiteContext,onPaste,onDrop,editorRailTarget,onEditorRailInsert,onEditorRailClose,editorInspectorTarget,editorContextToggleTarget,onEditorInspectorOpen,onEditorSelectionChange}:{empty:boolean;managedMedia:boolean;headingDesign:boolean;headingTokens:HeadingStyleTokens|null;siteContextControl:boolean;siteContextAvailable:boolean;showSiteContext:boolean;onToggleSiteContext:()=>void;onPaste:React.ClipboardEventHandler<HTMLDivElement>;onDrop:React.DragEventHandler<HTMLDivElement>;editorRailTarget?:HTMLElement|null;onEditorRailInsert?:()=>void;onEditorRailClose?:()=>void;editorInspectorTarget?:HTMLElement|null;editorContextToggleTarget?:HTMLElement|null;onEditorInspectorOpen?:()=>void;onEditorSelectionChange?:(id:string|null)=>void}) {
+function EditorTools({empty,managedMedia,headingDesign,paragraphDesign,headingTokens,siteContextControl,siteContextAvailable,showSiteContext,onToggleSiteContext,onPaste,onDrop,editorRailTarget,onEditorRailInsert,onEditorRailClose,editorInspectorTarget,editorContextToggleTarget,onEditorInspectorOpen,onEditorSelectionChange}:{empty:boolean;managedMedia:boolean;headingDesign:boolean;paragraphDesign:boolean;headingTokens:HeadingStyleTokens|null;siteContextControl:boolean;siteContextAvailable:boolean;showSiteContext:boolean;onToggleSiteContext:()=>void;onPaste:React.ClipboardEventHandler<HTMLDivElement>;onDrop:React.DragEventHandler<HTMLDivElement>;editorRailTarget?:HTMLElement|null;onEditorRailInsert?:()=>void;onEditorRailClose?:()=>void;editorInspectorTarget?:HTMLElement|null;editorContextToggleTarget?:HTMLElement|null;onEditorInspectorOpen?:()=>void;onEditorSelectionChange?:(id:string|null)=>void}) {
   const [outline,setOutline]=useState(false);
   const [railTab,setRailTab]=useState<'add'|'outline'>('add');
   const docked=editorRailTarget!==undefined;
@@ -104,12 +107,13 @@ function EditorTools({empty,managedMedia,headingDesign,headingTokens,siteContext
       }}/>
     </div>;
   const headingSettings=selected.id&&selected.name==='core/heading'&&(headingDesign?<HeadingDesignControls key={selected.id} clientId={selected.id} tokens={headingTokens} settings={headingLevel}/>:headingLevel);
+  const paragraphSettings=selected.id&&selected.name==='core/paragraph'&&paragraphDesign&&<HeadingDesignControls key={selected.id} clientId={selected.id} tokens={headingTokens} blockLabel="Paragraph" settings={<p>Use the block toolbar to edit the paragraph text.</p>}/>;
   const managedSettings=managedMedia&&(selected.name==='core/image'||selected.name==='core/gallery');
   const inspector=editorInspectorTarget?createPortal(<div className="kern-docked-block-settings" id="kern-block-settings" tabIndex={-1} aria-label="Selected block settings" onPasteCapture={onPaste} onDropCapture={onDrop}>
-    {headingSettings}
+    {headingSettings}{paragraphSettings}
     <ManagedImageContentControls/>
     <ManagedGalleryControls/>
-    {!selected.id?<p>Select a block in the canvas or Outline to see its settings.</p>:!headingSettings&&!managedSettings?<p>Use the block toolbar for available controls. This block has no additional supported settings.</p>:null}
+    {!selected.id?<p>Select a block in the canvas or Outline to see its settings.</p>:!headingSettings&&!paragraphSettings&&!managedSettings?<p>Use the block toolbar for available controls. This block has no additional supported settings.</p>:null}
   </div>,editorInspectorTarget):null;
   const focusSettings=(id:string)=>{
     if(settingsDocked){
@@ -162,16 +166,17 @@ function EditorTools({empty,managedMedia,headingDesign,headingTokens,siteContext
       {editorContextToggleTarget===undefined&&contextToggle}
       <span aria-live="polite">{label?`${label} selected`:'Select a block to edit its settings.'}</span>
     </div>}
-    {!settingsDocked&&headingSettings}
+    {!settingsDocked&&<>{headingSettings}{paragraphSettings}</>}
     {empty&&<p className="kern-empty-content-hint">{docked?'Start writing in the editable body below, or choose Add Block in the editing rail. Open Outline to navigate, move or remove blocks.':'Start writing in the editable body below, or choose Add block. Open Outline to navigate, move or remove blocks.'}</p>}
     {!docked&&outline&&outlineContent}
   </div>}</>;
 }
 
-export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady, onInvalidBlocks, onContextValidity, readOnly = false, mode='content',layoutFields,layoutParts,layoutEntryId,siteContext,layoutStylesheet,enableManagedMedia=false,expectsGalleryStyle,enableHeadingDesign=false,expectsHeadingDesignStyle,editorRailTarget,onEditorRailInsert,onEditorRailClose,editorInspectorTarget,editorContextToggleTarget,onEditorInspectorOpen,onEditorSelectionChange }: FixtureEditorProps) {
+export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady, onInvalidBlocks, onContextValidity, readOnly = false, mode='content',layoutFields,layoutParts,layoutEntryId,siteContext,layoutStylesheet,enableManagedMedia=false,expectsGalleryStyle,enableHeadingDesign=false,expectsHeadingDesignStyle,enableParagraphDesign=false,expectsParagraphDesignStyle,editorRailTarget,onEditorRailInsert,onEditorRailClose,editorInspectorTarget,editorContextToggleTarget,onEditorInspectorOpen,onEditorSelectionChange }: FixtureEditorProps) {
   const managedMedia=enableManagedMedia&&mode==='content';
   const headingDesign=enableHeadingDesign&&mode==='content';
-  const contract:LayoutContract={mode,layoutFields,layoutParts,layoutEntryId,managedMedia,headingDesign};
+  const paragraphDesign=enableParagraphDesign&&mode==='content';
+  const contract:LayoutContract={mode,layoutFields,layoutParts,layoutEntryId,managedMedia,headingDesign,paragraphDesign};
   const sourceStyle=mode==='content'?siteContext?.stylesheet:layoutStylesheet??siteContext?.stylesheet;
   const stylePath=sourceStyle?.path,styleHash=sourceStyle?.sha256,styleBytes=sourceStyle?.bytes;
   const [approvedStyle,setApprovedStyle]=useState<{path:string;sha256:string;bytes:string;css:string|null}|null>(null);
@@ -191,13 +196,13 @@ export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady
   const styleIssue=hasContextOrStyle&&(!styleShape||(checked&&approvedStyle.css===null));
   const [uploadNotice,setUploadNotice]=useState('');
   const [showSiteContext,setShowSiteContext]=useState(false);
-  const headingTokens=useMemo(()=>headingDesign&&checked&&approvedStyle?.css?verifiedHeadingStyleTokens(siteContext?.style_tokens,approvedStyle.css):null,[headingDesign,checked,approvedStyle,siteContext?.style_tokens]);
+  const headingTokens=useMemo(()=>(headingDesign||paragraphDesign)&&checked&&approvedStyle?.css?verifiedHeadingStyleTokens(siteContext?.style_tokens,approvedStyle.css):null,[headingDesign,paragraphDesign,checked,approvedStyle,siteContext?.style_tokens]);
   const allowedSettings=useMemo(()=>({...settings,allowedBlockTypes:[...allowedBlockTypes.filter(n=>n!=='core/gallery'||managedMedia),...permittedLayoutBlocks({mode,layoutEntryId})],
     ...(managedMedia&&!readOnly?{mediaUpload:(request:Parameters<typeof managedMediaUpload>[0])=>managedMediaUpload(request,setUploadNotice),allowedMimeTypes:{png:'image/png',jpg:'image/jpeg',webp:'image/webp'},imageDefaultSize:'full',imageSizes:[{slug:'full',name:'Full size'}],imageEditing:false}:{}),
-    ...(headingDesign?{disableCustomSpacingSizes:true}:{}),
+    ...((headingDesign||paragraphDesign)?{disableCustomSpacingSizes:true}:{}),
     __experimentalFeatures:{...(managedMedia&&!readOnly?{dimensions:{defaultAspectRatios:false,aspectRatios:{theme:managedImageRatios}}}:{}),
       ...(headingTokens?{spacing:{spacingSizes:{theme:headingTokens.spacing},defaultSpacingSizes:false,units:['rem'],padding:true,margin:true}}:{})}
-  }),[mode,layoutEntryId,managedMedia,readOnly,headingDesign,headingTokens]);
+  }),[mode,layoutEntryId,managedMedia,readOnly,headingDesign,paragraphDesign,headingTokens]);
   // Intentionally read markup only as a mount input; parent remounts for a deliberate reopen.
   const [initial] = useState(() => inspectMarkup(initialMarkup,contract));
   const [blocks, setBlocks] = useState(initial.blocks);
@@ -212,21 +217,23 @@ export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady
   // independent. Invalidate synchronously before paint on pending/new unsafe
   // context; never treat fallback style/body as a successful context.
   const blockStyles=siteContext?.block_styles;
-  const gallerySource=blockStyles?.gallery, headingSource=blockStyles?.['heading-design'];
-  const [verified,setVerified]=useState<{gallery:typeof gallerySource;heading:typeof headingSource;galleryValid:boolean;headingValid:boolean}|null>(null);
+  const gallerySource=blockStyles?.gallery, headingSource=blockStyles?.['heading-design'],paragraphSource=blockStyles?.['paragraph-design'];
+  const [verified,setVerified]=useState<{gallery:typeof gallerySource;heading:typeof headingSource;paragraph:typeof paragraphSource;galleryValid:boolean;headingValid:boolean;paragraphValid:boolean}|null>(null);
   const galleryNeedsStyle=managedMedia&&(expectsGalleryStyle??initialMarkup.includes('<!-- wp:gallery'));
   const headingNeedsStyle=headingDesign&&(expectsHeadingDesignStyle??savedNeedsHeadingDesignStyle(initialMarkup));
+  const paragraphNeedsStyle=paragraphDesign&&(expectsParagraphDesignStyle??savedNeedsParagraphDesignStyle(initialMarkup));
   useEffect(()=>{
     let active=true;
-    Promise.all([gallerySource?verifiedCoreBlockStylesheet('gallery',gallerySource,galleryCss):Promise.resolve(false),headingSource?verifiedCoreBlockStylesheet('heading-design',headingSource,headingCss):Promise.resolve(false)]).then(([galleryValid,headingValid])=>{if(active)setVerified({gallery:gallerySource,heading:headingSource,galleryValid,headingValid})},()=>{if(active)setVerified({gallery:gallerySource,heading:headingSource,galleryValid:false,headingValid:false})});
+    Promise.all([gallerySource?verifiedCoreBlockStylesheet('gallery',gallerySource,galleryCss):Promise.resolve(false),headingSource?verifiedCoreBlockStylesheet('heading-design',headingSource,headingCss):Promise.resolve(false),paragraphSource?verifiedCoreBlockStylesheet('paragraph-design',paragraphSource,paragraphCss):Promise.resolve(false)]).then(([galleryValid,headingValid,paragraphValid])=>{if(active)setVerified({gallery:gallerySource,heading:headingSource,paragraph:paragraphSource,galleryValid,headingValid,paragraphValid})},()=>{if(active)setVerified({gallery:gallerySource,heading:headingSource,paragraph:paragraphSource,galleryValid:false,headingValid:false,paragraphValid:false})});
     return ()=>{active=false};
-  },[gallerySource,headingSource]);
-  const requiredStyles=[...(galleryNeedsStyle?['gallery']:[]),...(headingNeedsStyle?['heading-design']:[])];
+  },[gallerySource,headingSource,paragraphSource]);
+  const requiredStyles=[...(galleryNeedsStyle?['gallery']:[]),...(headingNeedsStyle?['heading-design']:[]),...(paragraphNeedsStyle?['paragraph-design']:[])];
   const actualStyles=blockStyles===undefined?[]:blockStyles&&typeof blockStyles==='object'?Object.keys(blockStyles):['invalid'];
   const styleRecordsValid=actualStyles.length===requiredStyles.length&&requiredStyles.every(key=>actualStyles.includes(key))&&
     (!galleryNeedsStyle||(verified?.gallery===gallerySource&&verified?.galleryValid===true))&&
-    (!headingNeedsStyle||(verified?.heading===headingSource&&verified?.headingValid===true));
-  const tokenContextValid=!headingDesign||(!headingNeedsStyle&&siteContext?.style_tokens===undefined)||!!headingTokens;
+    (!headingNeedsStyle||(verified?.heading===headingSource&&verified?.headingValid===true))&&
+    (!paragraphNeedsStyle||(verified?.paragraph===paragraphSource&&verified?.paragraphValid===true));
+  const tokenContextValid=(!headingDesign&&!paragraphDesign)||(!headingNeedsStyle&&!paragraphNeedsStyle&&siteContext?.style_tokens===undefined)||!!headingTokens;
   const contextValid=styleRecordsValid&&tokenContextValid&&mode==='content'&&!readOnly&&initial.isValid&&!!context.sections&&checked&&approvedStyle.css!==null;
   useLayoutEffect(()=>{onContextValidity?.(contextValid);},[contextValid,siteContext,onContextValidity]);
 
@@ -344,15 +351,15 @@ export function FixtureEditor({ initialMarkup, onPersistentMarkupChange, onReady
       {stylePending&&<p role="status">Checking saved layout style…</p>}
       {styleIssue&&<p role="status">The approved theme stylesheet could not be verified. Showing editable body with default styles; use the saved-revision preview to inspect the effective theme.</p>}
       {context.issue&&<p role="status">{context.issue}</p>}
-      {siteContext&&(!styleRecordsValid||!tokenContextValid)&&<p role="status">{galleryNeedsStyle&&!headingNeedsStyle?'The approved Gallery stylesheet could not be verified.':'The approved block styles or theme presets could not be verified.'} Saving remains available; review the exact saved-revision preview.</p>}
+      {siteContext&&(!styleRecordsValid||!tokenContextValid)&&<p role="status">{galleryNeedsStyle&&!headingNeedsStyle&&!paragraphNeedsStyle?'The approved Gallery stylesheet could not be verified.':'The approved block styles or theme presets could not be verified.'} Saving remains available; review the exact saved-revision preview.</p>}
       {context.sections&&<p className="kern-context-status">{showSiteContext?'Saved site layout · header, footer and layout bindings are protected. Only the body is editable here.':'Editing page content · shared site layout is verified but hidden. Show Site Context to view it.'}</p>}
       <SlotFillProvider>
         <ManagedMediaContext.Provider value={{enabled:managedMedia&&!readOnly,notice:setPasteNotice}}>
         <LayoutContractContext.Provider value={contract}>
         <BlockEditorProvider value={blocks} settings={allowedSettings}
           onInput={(next) => update(next)} onChange={(next) => update(next)}>
-          <EditorTools empty={blocks.length===0||(blocks.length===1&&blocks[0].name==='core/paragraph'&&serialize(blocks)===emptyParagraphMarkup())} managedMedia={managedMedia} headingDesign={headingDesign} headingTokens={headingTokens} siteContextControl={mode==='content'} siteContextAvailable={mode==='content'&&!!context.sections} showSiteContext={showSiteContext} onToggleSiteContext={()=>setShowSiteContext(v=>!v)} onPaste={onPaste} onDrop={rejectExternalDrop} editorRailTarget={editorRailTarget} onEditorRailInsert={onEditorRailInsert} onEditorRailClose={onEditorRailClose} editorInspectorTarget={editorInspectorTarget} editorContextToggleTarget={editorContextToggleTarget} onEditorInspectorOpen={onEditorInspectorOpen} onEditorSelectionChange={onEditorSelectionChange}/>
-          <BlockCanvas height="640px" styles={[...(managedMedia?[{css:galleryCss}]:[]),...(headingDesign?[{css:headingCss}]:[]),{ css },{css: `.kern-layout-slot{display:grid;gap:.35rem;padding:1rem;border:1px dashed #74837b;background:#f6f7f5;color:#172720}.kern-layout-slot small{font-size:.75em}.kern-layout-slot label{display:grid;gap:.25rem}.kern-layout-slot select{max-width:100%}[data-kern-protected]{pointer-events:none;user-select:none}.kern-content .wp-block-image .components-resizable-box__handle{display:none!important}.kern-content [data-type="core/gallery"] .block-editor-media-placeholder__upload-button{display:none!important}`}] }>
+          <EditorTools empty={blocks.length===0||(blocks.length===1&&blocks[0].name==='core/paragraph'&&serialize(blocks)===emptyParagraphMarkup())} managedMedia={managedMedia} headingDesign={headingDesign} paragraphDesign={paragraphDesign} headingTokens={headingTokens} siteContextControl={mode==='content'} siteContextAvailable={mode==='content'&&!!context.sections} showSiteContext={showSiteContext} onToggleSiteContext={()=>setShowSiteContext(v=>!v)} onPaste={onPaste} onDrop={rejectExternalDrop} editorRailTarget={editorRailTarget} onEditorRailInsert={onEditorRailInsert} onEditorRailClose={onEditorRailClose} editorInspectorTarget={editorInspectorTarget} editorContextToggleTarget={editorContextToggleTarget} onEditorInspectorOpen={onEditorInspectorOpen} onEditorSelectionChange={onEditorSelectionChange}/>
+          <BlockCanvas height="640px" styles={[...(managedMedia?[{css:galleryCss}]:[]),...(headingDesign?[{css:headingCss}]:[]),...(paragraphDesign?[{css:paragraphCss}]:[]),{ css },{css: `.kern-layout-slot{display:grid;gap:.35rem;padding:1rem;border:1px dashed #74837b;background:#f6f7f5;color:#172720}.kern-layout-slot small{font-size:.75em}.kern-layout-slot label{display:grid;gap:.25rem}.kern-layout-slot select{max-width:100%}[data-kern-protected]{pointer-events:none;user-select:none}.kern-content .wp-block-image .components-resizable-box__handle{display:none!important}.kern-content [data-type="core/gallery"] .block-editor-media-placeholder__upload-button{display:none!important}`}] }>
             {showSiteContext&&context.sections?.header_html}
             <main className="kern-content" onKeyDownCapture={onHistoryKey} onPasteCapture={onPaste} onDropCapture={rejectExternalDrop}>
               {showSiteContext&&context.sections?.before_html}

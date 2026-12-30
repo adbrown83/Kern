@@ -4,7 +4,7 @@ import {__experimentalSpacingSizesControl as SpacingSizesControl,store as blockE
 import {useSelect,useDispatch} from '@wordpress/data';
 import {physicalSides,spacingToken,validHeadingDesign,type HeadingStyleTokens,type HeadingSpacing} from './headingDesignContract';
 
-export function HeadingDesignControls({tokens,clientId,settings}:{tokens:HeadingStyleTokens|null;clientId:string;settings:React.ReactNode}){
+export function HeadingDesignControls({tokens,clientId,settings,blockLabel='Heading'}:{tokens:HeadingStyleTokens|null;clientId:string;settings:React.ReactNode;blockLabel?:'Heading'|'Paragraph'}){
  const [tab,setTab]=useState<'settings'|'styles'>('settings');
  const regularTab=useRef<HTMLButtonElement>(null),stylesTab=useRef<HTMLButtonElement>(null);
  const attrs=useSelect(select=>select(blockEditorStore).getBlockAttributes(clientId)??{},[clientId]) as Record<string,unknown>;
@@ -22,7 +22,7 @@ export function HeadingDesignControls({tokens,clientId,settings}:{tokens:Heading
   else if(tokens?.palette.some(p=>p.slug===slug&&p.color===value))updateBlockAttributes(clientId,{[key]:slug});
  };
  return <>
-  <div className="kern-heading-style-tabs" role="tablist" aria-label="Heading controls" onKeyDown={e=>{
+  <div className="kern-heading-style-tabs" role="tablist" aria-label={blockLabel+" controls"} onKeyDown={e=>{
    if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();choose(e.key==='Home'?'settings':e.key==='End'?'styles':tab==='settings'?'styles':'settings',true);
   }}>
    <button ref={regularTab} type="button" role="tab" id="kern-heading-settings-tab" aria-selected={tab==='settings'} aria-controls="kern-heading-settings-panel" tabIndex={tab==='settings'?0:-1} onClick={()=>choose('settings')}>Settings</button>
@@ -31,7 +31,7 @@ export function HeadingDesignControls({tokens,clientId,settings}:{tokens:Heading
   <div role="tabpanel" id="kern-heading-settings-panel" aria-labelledby="kern-heading-settings-tab" hidden={tab!=='settings'}>{settings}</div>
   <div role="tabpanel" id="kern-heading-styles-panel" aria-labelledby="kern-heading-styles-tab" hidden={tab!=='styles'}>
    {!tokens?<p>Style overrides require a verified theme context. Retry site context to access the approved theme presets.</p>:!validHeadingDesign(attrs)?<p>Undo unsupported style changes before editing design presets.</p>:<>
-    <p>Overrides affect only this heading. Use Reset to inherit theme styles; None is an explicit zero spacing value.</p>
+    <p>Overrides affect only this {blockLabel.toLowerCase()}. Use Reset to inherit theme styles; None is an explicit zero spacing value.</p>
     {(['textColor','backgroundColor'] as const).map(key=><fieldset key={key}><legend>{key==='textColor'?'Text color':'Background color'}</legend>
       {attrs[key]===undefined&&<small>Inherits theme</small>}
       <ColorPalette colors={tokens.palette} value={tokens.palette.find(p=>p.slug===attrs[key])?.color} selectedSlug={typeof attrs[key]==='string'?attrs[key]:undefined} onChange={(value,_i,slug)=>color(key,value,slug)} disableCustomColors clearable/>

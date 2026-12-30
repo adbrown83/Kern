@@ -68,7 +68,12 @@ def main():
     for i,name in enumerate(positive):
         obj=m.page(editor,'Guard exact native Heading '+name,'/heading-fixture-'+str(i),fixture(name))
         h.check('native fixture persisted exactly '+name,obj['draft']['body']==fixture(name) and obj['published_revision_id'] is None)
-    negatives={name:fixture(name) for name in ['arbitraryGradient','arbitrarySpacing','arbitraryTypography','emptySpacing','emptyStyle','group','paragraph','rgbaUnsupported','unknownToken','zeroPreset','zeroPx']}
+    negatives={name:fixture(name) for name in ['arbitraryGradient','arbitrarySpacing','arbitraryTypography','emptySpacing','emptyStyle','group','rgbaUnsupported','unknownToken','zeroPreset','zeroPx']}
+    # Paragraph's previously unsupported design subset is now explicitly
+    # implemented. Reclassify only that actual native fixture, not malformed
+    # Heading controls; its unselected draft remains independent of Heading.
+    paragraph=m.page(editor,'Guard independently supported Paragraph','/paragraph-regression',fixture('paragraph'))
+    h.check('previous Paragraph negative migrated to exact positive native fixture',paragraph['draft']['body']==fixture('paragraph') and paragraph['published_revision_id'] is None)
     reference=fixture('styleBoth')
     marker='margin-top:var(--wp--preset--spacing--1)'
     negatives.update({
